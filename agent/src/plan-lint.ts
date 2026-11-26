@@ -124,6 +124,82 @@ export function callNumbers(cmd: string): number[] {
 		.filter((n) => Number.isFinite(n));
 }
 
+// Ticket #1129: the night wxd-1 (2026-11-21/22) said done at 47/415 of the hidden acceptance. Its Done
+// when were `tools/contract-check … | tail -1 | grep -q "passed"` ("passed" is in "N passed, M failed")
+// and `wxd-botd run … | grep -q "seed"`: a pipeline exits with its last command's code, so the
+// checker's and the bots' own codes were lost and both checks passed on failure.
+const FILTER = /^(e|f)?grep$|^(tail|head|wc|awk|sed|sort|uniq|cut|tr)$/;
+/** A command whose exit code is its verdict: a checker by its name, or a build. */
+const CHECKER_NAME = /check|verif|validat|lint|contract|conform|accept/i;
+const BUILD = /^(cargo\s+(build|check|clippy)|make|tsc|npx\s+tsc|npm\s+run\s+build|go\s+(build|vet)|cmake\s+--build)\b/;
+/** Commands that only produce text: what they print is all there is to check. */
+const TEXT_SOURCE = /^(echo|printf|cat|curl|wget|jq|ls|find|git)$/;
+/** Words a run prints whatever its outcome: in "N passed, M failed", in a header, in every report. */
+const ANY_OUTCOME = /^(pass(ed)?|fail(ed)?|ok|seed|results?|done|finished|complete(d)?|total|summary|tests?|ran|running)$/i;
+const INTERPRETER = /^(python3?|node|bun|deno|bash|sh|ruby|perl)$/;
+
+const unquoteArg = (t: string) => t.replace(/^(["'])([\s\S]*)\1$/, "$2");
+/** A pipeline stage without redirections, a leading `!` or `(`, and env assignments. */
+const bareStage = (s: string) =>
+	s
+		.replace(/\d?>&\d|\d?>>?\s*\S+|<\s*\S+/g, " ")
+		.replace(/^[\s(!]+/, "")
+		.replace(/^(\w+=\S*\s+)+/, "")
+		.trim();
+const words = (s: string) => s.match(/'[^']*'|"[^"]*"|\S+/g) ?? [];
+const base = (t: string) => t.replace(/^.*\//, "");
+
+/** The program a stage runs: its first word's base name, or the script an interpreter is given. */
+function programName(stage: string): string {
+	const w = words(stage);
+	if (INTERPRETER.test(base(w[0] ?? ""))) {
+		const script = w.slice(1).find((t) => !t.startsWith("-"));
+		if (script) return base(unquoteArg(script));
+	}
+	return base(w[0] ?? "");
+}
+
+/** The pattern of a grep stage, or undefined. */
+function grepPattern(stage: string): string | undefined {
+	const w = words(stage);
+	if (!/^(e|f)?grep$/.test(w[0] ?? "")) return undefined;
+	for (let k = 1; k < w.length; k++) {
+		if (w[k] === "-e") return w[k + 1] && unquoteArg(w[k + 1]);
+		if (!w[k].startsWith("-")) return unquoteArg(w[k]);
+	}
+	return undefined;
+}
+
+/** Findings for one Done when command whose verdict is lost in a pipe or read from an any-outcome word. */
+export function pipeVerdict(cmd: string): { severity: Finding["severity"]; message: string }[] {
+	if (/\bpipefail\b/.test(cmd)) return [];
+	const out: { severity: Finding["severity"]; message: string }[] = [];
+	const c = cmd.replace(/\$\((?:[^()]|\([^()]*\))*\)/g, "SUB");
+	for (const pipeline of c.split(/&&|\|\||;/)) {
+		const stages = pipeline.split("|").map(bareStage).filter(Boolean);
+		const source = stages[0] ?? "";
+		const name = programName(source);
+		const piped = stages.length > 1 && stages.slice(1).some((s) => FILTER.test(words(s)[0] ?? ""));
+		const last = programName(stages[stages.length - 1] ?? "");
+		const word = stages.map(grepPattern).find((p) => p !== undefined && ANY_OUTCOME.test(p.trim()));
+		if (piped && (CHECKER_NAME.test(name) || BUILD.test(source))) {
+			const shown = BUILD.exec(source)?.[0] ?? name;
+			out.push({
+				severity: "error",
+				message: `\`${shown}\`'s exit code is lost in the pipe: a pipeline exits with its last command's code (\`${last}\`), so this check passes when ${shown} fails. The harness reads the exit code itself: run \`${shown} …\` alone, without the pipe`,
+			});
+		} else if (word !== undefined && piped && !TEXT_SOURCE.test(name)) {
+			out.push({
+				severity: "error",
+				message: `it greps for "${word}", which is printed whatever the outcome, and \`${name}\`'s own exit code is lost in the pipe: the check passes when ${name} fails. Drop the pipe and let the harness read the exit code, or check a result only success gives (a file, a count compared with jq -e)`,
+			});
+		} else if (word !== undefined) {
+			out.push({ severity: "warning", message: `it greps for "${word}", which is printed whatever the outcome: it matches on failure too; grep for what only success prints (e.g. "0 failed")` });
+		}
+	}
+	return out;
+}
+
 /** Findings for a plan; `checks`: the plan form asked for check commands (the Ralph loop). */
 /** How a check calls the code: JS by default, Rust for a Cargo project (process ticket 090). */
 export function behaviorExample(rust?: boolean): string {
@@ -296,6 +372,7 @@ export function lintPlan(text: string, opts: { checks: boolean; ownInput?: boole
 			// line, and the model made the check pass by rewriting scripts.test to echo it.
 			at(i.line, "error", `it reads the text the test runner prints: that wording is the runner's, not the work's, and the only way to make such a check pass is to change the test script or the runner. Use \`${opts.rust ? "cargo test" : "npm test"}\` alone (the harness reads its exit code), and check the behaviour with commands that call the code`);
 		}
+		for (const p of pipeVerdict(i.cmd)) at(i.line, p.severity, p.message);
 		if (opts.calcPrinted) {
 			// Process ticket 094, mechanism M: an expected value must come from a calc output.
 			const loose = uncomputed(i.cmd, taskText, opts.calcPrinted);

@@ -251,7 +251,8 @@ final plan is checked before it is committed
 ([`agent/src/plan-lint.ts`](agent/src/plan-lint.ts)): placeholders (TODO, «as
 in step 2»), tool-call text in place of a plan, and a DONE WHEN item with no
 runnable command, one that cannot fail (`|| true`, a script that only prints,
-`git diff` without `--exit-code`) or one that does not parse go back to the
+`git diff` without `--exit-code`, a checker or a build piped into `grep`/`tail`,
+which loses its exit code) or one that does not parse go back to the
 model once with the lines quoted; what is still wrong is written into the plan
 and the work goes on (`NERD_PLAN_LINT=0` = off). A check that is unusable itself
 never starts a round: it is reported as not demonstrated.

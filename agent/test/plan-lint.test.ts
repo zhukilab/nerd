@@ -229,6 +229,43 @@ test("plan-lint: a check that reads the test runner's printed text is an error",
 	}
 });
 
+// Ticket #1129: the night wxd-1 (2026-11-21/22) said done at 47/415 of the hidden acceptance. Its Done
+// when read a checker's last line for "passed" (always in "N passed, M failed") and the bots' output for
+// "seed": a pipeline exits with its last command's code, so neither could fail. The fixtures are its lines.
+test("plan-lint: a check's exit code lost in a pipe into a text filter is an error (#1129)", () => {
+	const behave = "- f works — check: `node -e \"import('./x.js').then(m=>process.exit(m.f(1)===2?0:1))\"`";
+	const lost = (cmd: string) => errors(plan(`- it holds — check: \`${cmd}\`\n${behave}`)).filter((f) => /lost in the pipe|printed whatever/.test(f.message));
+	for (const cmd of [
+		'tools/contract-check http://127.0.0.1:7878 --quiet 2>&1 | tail -1 | grep -q "passed"',
+		'target/release/wxd-botd run --server http://127.0.0.1:7878 --mode duel --pairs greedy:random --games 5 2>&1 | grep -q "seed"',
+		"cargo build --release 2>&1 | tail -1 && [ -f target/release/wxd-server ] && [ -f target/release/wxd-botd ]",
+		"./validate.sh out.json | grep -q valid",
+		"make 2>&1 | tail -3",
+		"python3 tools/check_api.py | grep -c OK",
+	]) {
+		assert.equal(lost(cmd).length, 1, cmd);
+	}
+	assert.match(lost('tools/contract-check http://x --quiet 2>&1 | tail -1 | grep -q "passed"')[0].message, /`contract-check`/);
+	for (const cmd of [
+		"tools/contract-check http://127.0.0.1:7878 --quiet",
+		"set -o pipefail; tools/contract-check http://x | tail -1 | grep -q 'failed: 0'",
+		"curl -s http://127.0.0.1:7878/health | grep -q '\"ok\":true'",
+		"cargo run -q -- 3 4 | grep -qx 7",
+		"target/release/wxd-botd run --games 5 --out r.json && jq -e '.games == 5' r.json",
+		"cargo build --release && [ -f target/release/wxd-server ]",
+	]) {
+		assert.deepEqual(lost(cmd), [], cmd);
+	}
+});
+
+test("plan-lint: grep for a word printed at any outcome is a warning when the text is not a program's (#1129)", () => {
+	const behave = "- f works — check: `node -e \"import('./x.js').then(m=>process.exit(m.f(1)===2?0:1))\"`";
+	const w = warnings(plan(`- the log has a result — check: \`cat out.log | grep -q passed\`\n${behave}`));
+	assert.ok(w.some((f) => /printed whatever/.test(f.message)));
+	const none = warnings(plan(`- the log has no failures — check: \`grep -q '0 failed' out.log\`\n${behave}`));
+	assert.ok(!none.some((f) => /printed whatever/.test(f.message)));
+});
+
 // Process ticket 089: "5% of taxable + 4% on the part over 1 107 750" read as a band; no check past it.
 test("plan-lint: no behavior check above the task's highest threshold is an error", () => {
 	assert.equal(highestThreshold("4% on the part of taxable over 1 107 750; 20% above 37,700"), 1107750);
