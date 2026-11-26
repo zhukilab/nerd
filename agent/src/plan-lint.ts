@@ -10,6 +10,7 @@
 // linter after superpowers writing-plans and @mjasnikovs/pi-task; no code taken).
 
 import { doneWhenLines, syntaxError, unfailable } from "./done-when.ts";
+import { judgedCoverage, judgedItems } from "./judged.ts";
 import { uncomputed, uncomputedMessage } from "./plan-calc.ts";
 
 export interface Finding {
@@ -407,6 +408,9 @@ export function lintPlan(text: string, opts: { checks: boolean; ownInput?: boole
 	if (searchTask(taskText) && run.length && !run.some((i) => searchesInputs(i.cmd as string))) {
 		at(run[0].line, "error", SEARCH_MESSAGE);
 	}
+	// Ticket #340: every part of the task's own judging section has a check that runs the work.
+	const parts = judgedItems(lines.filter((l) => l.trim().startsWith(">")).map((l) => l.replace(/^\s*> ?/, "")).join("\n"));
+	for (const c of judgedCoverage(parts, items)) at(c.line, "error", c.message);
 	// Process ticket 089: 4 of 5 failures on substance read "x% on the part over T" as a band
 	// that stops at the next threshold, and no check of the plan went past the threshold.
 	const top = highestThreshold(lines.filter((l) => l.trim().startsWith(">")).join("\n"));

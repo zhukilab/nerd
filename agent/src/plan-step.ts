@@ -38,6 +38,7 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { pairOn, pairSwitch, type Role } from "./pair.ts";
 import { CALC_TOOL, outputNumbers, planCalcLintOn, planCalcNote } from "./plan-calc.ts";
+import { judgedItems, judgedNote } from "./judged.ts";
 import { lintPlan, lintRetryMessage, lintSection, ownInputOn, planLintOn } from "./plan-lint.ts";
 import { isCargoProject } from "./cargo.ts";
 import type { ModeState } from "./mode.ts";
@@ -108,7 +109,7 @@ ${plan.trim()}
 Revise it to the task as it stands now: keep what still fits, the steps already done among them, and change only what the change asks for. Write the revised plan whole, every step and DONE WHEN item in full: it replaces PLAN.md, so a step left out or named only by its old number ("keep steps 1-4") is lost. This turn is for questions and the revised plan only: you can read files, not change them.`;
 }
 
-export function planStepPrompt(checks = checksOn(), rust = false, note = "", plan?: string): string {
+export function planStepPrompt(checks = checksOn(), rust = false, note = "", plan?: string, judged: string[] = []): string {
 	// The first version asked for QUESTIONS straight away, and the model
 	// answered "none" to an open request (run 1 of ticket 043). Listing the
 	// choices it would otherwise guess comes first now; the questions are
@@ -119,6 +120,8 @@ export function planStepPrompt(checks = checksOn(), rust = false, note = "", pla
 (one item per requirement of the request, its command on that one line; only the exit code counts, so a command that prints must also fail when the output is wrong — \`| grep -q "<text>"\`, \`process.exit(ok ? 0 : 1)\`, \`assert\`; a claim of quality — harder, faster, correct rules, fits a phone — gets a command that measures it, e.g. plays many games between neighbouring levels, or \`browse <url> | grep -q "<text on the page>"\`; a fact from the web goes into the README as \`> "<the page's exact words>" — notes/web/<file>.md\`, and the harness checks the words against that saved page)`
 		: "- <what the operator can do and see when it is finished>";
 	const rs = checks && rust ? RUST_CHECKS : "";
+	// Ticket #340: the parts of the task's judging section, each to be covered by a marked item.
+	const parts = checks && judged.length ? `\n\n${judgedNote(judged)}` : "";
 	const head =
 		plan === undefined ? "[harness] A new task. This turn is for questions and a plan only: you can read files, not change them." : revisePrompt(plan);
 	return `${head}
@@ -130,7 +133,7 @@ QUESTIONS
 PLAN
 1. <step> — check: <how you will check it>
 DONE WHEN
-${done}${rs}${note ? `\n\n${note}` : ""}`;
+${done}${rs}${parts}${note ? `\n\n${note}` : ""}`;
 }
 
 export function finalPlanPrompt(answer?: string): string {
@@ -526,7 +529,7 @@ export function planStep(pi: ExtensionAPI, opts: PlanStepOptions): { markTask: (
 			rust = rustTask(cwd, task);
 			pi.setActiveTools(opts.planTools);
 			return as("planner", ctx, {
-				message: { customType: "nerd-plan", content: planStepPrompt(opts.checks, rust, opts.calcNote, before), display: true },
+				message: { customType: "nerd-plan", content: planStepPrompt(opts.checks, rust, opts.calcNote, before, judgedItems(task)), display: true },
 			});
 		}
 		if (phase === "plan") {

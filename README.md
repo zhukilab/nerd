@@ -256,6 +256,12 @@ which loses its exit code) or one that does not parse go back to the
 model once with the lines quoted; what is still wrong is written into the plan
 and the work goes on (`NERD_PLAN_LINT=0` = off). A check that is unusable itself
 never starts a round: it is reported as not demonstrated.
+When the task has a section on how it will be judged («How it will be judged»,
+«Acceptance»), the harness numbers its parts J1…Jn and gives them to the plan
+step ([`agent/src/judged.ts`](agent/src/judged.ts)): every part needs a DONE WHEN
+item marked `judged: Jn` whose check runs the programs from outside, over many
+runs when the part speaks of many games or inputs, of strength or of play
+against others; a part left uncovered is a lint error.
 A reply cannot run away: each reply of the plan step is capped
 (`NERD_PLAN_MAX_TOKENS`, 6144 tokens, about twice the longest plan seen; with
 thinking on 24576, wider than the thinking of any reply that gave a plan), and a

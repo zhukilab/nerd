@@ -87,6 +87,7 @@ context compaction and the terminal UI. nerd adds, in `agent/src/`:
 | `harness.ts` | the modules that act around the model (plan step, guards, done gate, Ralph loop, ...) wired into one extension for both modes |
 | `plan-step.ts` | the first turn of a task is read-only: assumptions, questions, plan; then `PLAN.md` is committed (a repository it creates starts with the project as given) and work tools come on (`NERD_PLAN_STEP`, on; a reply cap and a wall clock of its own) |
 | `plan-lint.ts` | checks `PLAN.md` before it is frozen (placeholders, Done when checks that cannot run, cannot fail or do not parse) and sends errors back once (`NERD_PLAN_LINT`, on) |
+| `judged.ts` | the task's section on how it is judged, cut into parts J1…Jn: given to the plan step, and each part must have a marked Done when check that runs the programs (over many runs where the part says so) |
 | `plan-calc.ts` | a Python calculator `calc` in the plan step (`NERD_PLAN_CALC=1`; off) |
 | `ralph.ts`, `done-when.ts` | the Ralph loop: after the work the plan's Done when commands run in a clean clone with the done gate; failures start a new round after compaction (`NERD_RALPH`, on; `NERD_RALPH=0` off) |
 | `ralph-gate.ts`, `gate-window.ts` | the round gate of a long run: a command asked before each round says continue (with a turn's minutes) or pause; a pause commits, saves the loop's state and exits 75, `NERD_RALPH_RESUME=1` goes on from it; `gate-window.ts` is a gate by a daily time window (`NERD_RALPH_GATE`; off) |
