@@ -266,7 +266,10 @@ A reply cannot run away: each reply of the plan step is capped
 (`NERD_PLAN_MAX_TOKENS`, 6144 tokens, about twice the longest plan seen; with
 thinking on 24576, wider than the thinking of any reply that gave a plan), and a
 reply cut there, or one with several drafts, gives its last complete plan; a
-reply cut, or empty, with no plan in it is asked once more with thinking off.
+reply cut, or empty, with no plan in it is asked once more with thinking off. So is
+a reply that ended normally without PLAN and DONE WHEN (all deliberation, say); if
+none comes, the plan plan-lint had sent back is saved with its findings, or, with
+no such plan, nothing is saved and a headless run ends NOT DONE before any work.
 The step has a wall clock too (`NERD_PLAN_MAX_MINUTES`, 45; 0 = off): past it the
 tools are put away and the requests go without thinking, so the next reply is
 the plan. Each turn of the work can have one (`NERD_WORK_MAX_MINUTES`, off by

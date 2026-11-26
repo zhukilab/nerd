@@ -3,11 +3,11 @@
 // saved; a plan still wrong after the retry is saved with a "Plan lint" section.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { PLAN_TOOLS, planStep, planStepOptions } from "../src/plan-step.ts";
+import { hasPlan, noPlanEndNote, PLAN_TOOLS, planStep, planStepOptions } from "../src/plan-step.ts";
 import { tempDir } from "./tmp.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -84,7 +84,64 @@ test("tool-call text: a reply that is only a call gets a direct note, at most tw
 	assert.match(first.entries[0].content, /read/);
 	assert.match(reply(CALL).entries[0].content, /not run/);
 	const third = reply(CALL);
-	assert.match(third.entries[0].content, /plan-lint|saved/); // no third note: lint, then save
+	// No third tool note: a reply without a plan gets the no-plan note (#1207), not a frozen empty plan.
+	assert.match(third.entries[0].content, /no plan in the form asked for/);
+});
+
+// #1207: the first run of rally — two replies of only ASSUMPTIONS, the deliberation inside them, both ended
+// normally; the plan was frozen without steps or checks.
+const ONLY_ASSUMPTIONS =
+	"ASSUMPTIONS\n- The geometry is exact.\n- Wait, actually, \"racing\" means the race has not ended?\n- Hmm, let me reconsider the timeout.\n- I think I've been overthinking this.\n";
+
+test("no plan: a reply of only ASSUMPTIONS is asked again, twice; then the step ends with nothing saved", () => {
+	const d = repo();
+	const reply = session(d, { NERD_RALPH: "1" });
+	const first = reply(ONLY_ASSUMPTIONS);
+	assert.equal(first.continue, true);
+	assert.match(first.entries[0].content, /no plan in the form asked for/);
+	assert.match(reply(ONLY_ASSUMPTIONS).entries[0].content, /no plan in the form asked for/);
+	const end = reply(ONLY_ASSUMPTIONS);
+	assert.notEqual(end.continue, true);
+	assert.match(end.entries[0].content, /Still no plan[\s\S]*nothing is saved[\s\S]*run ends here/);
+	assert.equal(existsSync(join(d, "PLAN.md")), false);
+});
+
+test("no plan after plan-lint's retry: the plan it sent back is saved with its findings, and the work goes on", () => {
+	const d = repo();
+	const reply = session(d, { NERD_RALPH: "1" });
+	assert.equal(reply(BAD).entries[0].customType, "nerd-plan-lint");
+	assert.match(reply(ONLY_ASSUMPTIONS).entries[0].content, /no plan in the form asked for/);
+	assert.match(reply(ONLY_ASSUMPTIONS).entries[0].content, /no plan in the form asked for/);
+	const last = reply(ONLY_ASSUMPTIONS);
+	assert.equal(last.continue, true);
+	assert.doesNotMatch(last.entries[0].content, /Still no plan/);
+	const saved = readFileSync(join(d, "PLAN.md"), "utf8"); // whole-read: the plan, a page
+	assert.match(saved, /semver\.js/);
+	assert.match(saved, /## Plan lint[\s\S]*only prints/);
+	assert.doesNotMatch(saved, /overthinking/);
+});
+
+test("no plan: PLAN without DONE WHEN after it is no plan either; the plan after a note is saved", () => {
+	const d = repo();
+	const reply = session(d, { NERD_RALPH: "1" });
+	assert.match(reply("PLAN\n1. write semver.js — check: `npm test`\n").entries[0].content, /no plan in the form asked for/);
+	assert.match(reply("DONE WHEN\n- it works — check: `npm test`\nPLAN\n1. write it\n").entries[0].content, /no plan in the form asked for/);
+	assert.equal(reply(GOOD).entries[0].customType, "nerd-plan");
+	assert.match(readFileSync(join(d, "PLAN.md"), "utf8"), /process\.exit/); // whole-read: the plan, a page
+});
+
+test("no plan: the thinking is off for the request after the note", () => {
+	const reply = session(repo(), { NERD_RALPH: "1", NERD_THINKING: "medium" });
+	reply(ONLY_ASSUMPTIONS);
+	assert.equal((reply.request({ model: "m", chat_template_kwargs: {} }) as Record<string, unknown>).enable_thinking, false);
+});
+
+test("no plan: with an operator the end note says how to go on", () => {
+	assert.match(noPlanEndNote(true), /\/task/);
+	assert.doesNotMatch(noPlanEndNote(false), /\/task/);
+	assert.equal(hasPlan(GOOD), true);
+	assert.equal(hasPlan("**PLAN**\n1. a\n\n## DONE WHEN:\n- b"), true);
+	assert.equal(hasPlan(ONLY_ASSUMPTIONS), false);
 });
 
 test("tool-call text: a plan with a call after it is saved without the call", () => {

@@ -99,6 +99,28 @@ test("plan-lint: an unmarked Done when names every part; a part checked only by 
 	assert.ok(judgedErrors(plan(swallowed)).includes("J3"));
 });
 
+// #1207: the rally run's J1 and J2 checks, verbatim; both run ./rally on inputs, and both were refused.
+test("judgedCoverage: the work's own ./program on arguments runs the program, also in a loop", () => {
+	const parts = ["the verdicts on hand-made races at the edges of the rules", "the verdicts on bad maps of every reason"];
+	const items = [
+		{
+			claim: "`./rally check-map examples/ring.json` — judged: J1",
+			cmd: "./rally check-map examples/ring.json | python3 -c \"import json,sys; d=json.loads(sys.stdin.read()); assert d['valid'], d\"", // whole-read: a fixture string, the agent's check
+			line: 1,
+		},
+		{
+			claim: "Multiple invalid maps of each reason (format, start, unreachable) — judged: J2",
+			cmd: "for i in {0..9}; do printf '{\"size\":[2,2],\"walls\":[],\"start\":[[0,0]],\"finish\":[[0,1],[1,1]]}' > /tmp/t$i.json; ./rally check-map /tmp/t$i.json; done | python3 -c \"import json,sys; [json.loads(l) for l in sys.stdin]\"",
+			line: 2,
+		},
+	];
+	assert.deepEqual(judgedCoverage(parts, items), []);
+	const inLoop = [{ claim: "judged: J1", cmd: "for m in maps/*.json; do ./rally check-map $m || exit 1; done", line: 1 }];
+	assert.deepEqual(judgedCoverage(parts.slice(0, 1), inLoop), []);
+	// A bare ./program with no input is not a run on an input.
+	assert.equal(judgedCoverage(parts.slice(0, 1), [{ claim: "judged: J1", cmd: "./rally", line: 1 }]).length, 1);
+});
+
 test("judgedCoverage: a part about the work's own tests is covered by a test run; several parts in one mark", () => {
 	const parts = ["the project's tests pass", "the CLI refuses bad dates"];
 	const items = [{ claim: "tests and refusals — judged: J1, J2", cmd: "npm test && node cli.js 2024-13-01; test $? -eq 2", line: 9 }];

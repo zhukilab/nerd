@@ -430,6 +430,13 @@ async function main() {
 			else console.log(`\n[plan done in ${secs} s: unchanged, the same as the last "Plan" commit]`);
 			return;
 		}
+		// #1207: the plan step ended without a plan (plan-step.ts noPlanEndNote): no Ralph rounds without one.
+		if (mode === "ralph" && withPlanStep && !(existsSync(planAt) && statSync(planAt).mtimeMs !== writtenBefore)) {
+			const secs = ((Date.now() - t0) / 1000).toFixed(0);
+			console.error(`\n[NOT DONE after ${secs} s: the plan step gave no plan (no PLAN and DONE WHEN in its replies, after its notes); the work did not start]`);
+			process.exitCode = 1;
+			return;
+		}
 		// The Ralph loop (decision 0014): rounds from the files until the DONE
 		// WHEN checks pass, no progress, or the budget.
 		let ralphDone = false;

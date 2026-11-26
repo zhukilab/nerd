@@ -282,6 +282,32 @@ export function draftNote(maxTokens: number): string {
 	);
 }
 
+// #1207: the first run of rally (2026-11-26) answered twice with only ASSUMPTIONS — its deliberation written
+// inside them ("Wait, actually…", "I think I've been overthinking this") — and no PLAN, no DONE WHEN, both
+// replies ending normally; the plan was frozen without steps or checks and the work went on with nothing to
+// check. Such a reply is asked again like a cut one; still none, the step ends without a plan.
+
+/** The reply holds a plan in the form asked for: a PLAN heading and a DONE WHEN heading after it. */
+export function hasPlan(text: string): boolean {
+	const p = heading("PLAN").exec(text);
+	return p !== null && heading("DONE WHEN").test(text.slice(p.index));
+}
+
+export function noPlanNote(): string {
+	return (
+		"[harness] Your reply has no plan in the form asked for: no PLAN with its steps, or no DONE WHEN with its items after it. " +
+		"Give the final plan now, once: ASSUMPTIONS as short items (the choices, not the reasoning about them), then PLAN, then DONE WHEN; no deliberation before or inside it."
+	);
+}
+
+/** The step ends without a plan: nothing is saved and the work does not start. */
+export function noPlanEndNote(operator: boolean): string {
+	const then = operator
+		? "Give the task again (/task), or say in your next message what the plan should be."
+		: "The run ends here, without a plan.";
+	return `[harness] Still no plan in the form asked for (PLAN, then DONE WHEN) after the notes: nothing is saved to ${PLAN_FILE}, and the work does not start. ${then}`;
+}
+
 export interface PlanReply {
 	/** The ASSUMPTIONS section as written, without its heading ("" when absent). */
 	assumptions: string;
@@ -459,6 +485,8 @@ export function planStep(pi: ExtensionAPI, opts: PlanStepOptions): { markTask: (
 	let backToWorker = false;
 	let calls = 0;
 	let linted = false;
+	// The plan plan-lint sent back, as it would be saved with its findings (#1207).
+	let beforeRetry: string | undefined;
 	let toolNotes = 0;
 	let draftNotes = 0;
 	let startedAt = 0;
@@ -520,6 +548,7 @@ export function planStep(pi: ExtensionAPI, opts: PlanStepOptions): { markTask: (
 			answer = "";
 			calls = 0;
 			linted = false;
+			beforeRetry = undefined;
 			toolNotes = 0;
 			draftNotes = 0;
 			startedAt = Date.now();
@@ -626,24 +655,48 @@ export function planStep(pi: ExtensionAPI, opts: PlanStepOptions): { markTask: (
 				continue: true,
 			};
 		}
-		// The final plan may leave out the assumptions it was asked about.
-		const kept = { assumptions: reply.assumptions || assumptions, plan: reply.plan };
-		let text = planFileText(task, kept, questions.length ? { questions, answer } : undefined);
-		if (opts.lint) {
-			// plan-lint (ticket 065): errors go back once, before the plan is frozen.
-			const calcPrinted = opts.calcLint ? outputNumbers(calcOutputs) : undefined;
-			const findings = lintPlan(text, { checks: opts.checks, ownInput: opts.ownInput, rust, calcPrinted });
-			const errors = findings.filter((f) => f.severity === "error");
-			if (errors.length && !linted) {
-				linted = true;
-				assumptions = kept.assumptions;
-				phase = "answered";
+		let text: string;
+		// #1207: no plan in the reply — asked again within the notes' budget; then the plan plan-lint sent back,
+		// with its findings (the rally run's plan was good but for two checks, and the reply to the retry had
+		// none); with no such plan, the step ends without one.
+		if (!draft && !hasPlan(said.text)) {
+			if (draftNotes < DRAFT_NOTES) {
+				draftNotes += 1;
+				quick = true; // deliberation is what filled the reply instead of the plan
 				return {
-					entries: [{ type: "custom_message" as const, customType: "nerd-plan-lint", content: lintRetryMessage(findings), display: true }],
+					entries: [{ type: "custom_message" as const, customType: "nerd-plan", content: noPlanNote(), display: true }],
 					continue: true,
 				};
 			}
-			text += lintSection(errors);
+			if (beforeRetry === undefined) {
+				phase = "work";
+				pi.setActiveTools(opts.planTools);
+				return as("worker", ctx, {
+					entries: [{ type: "custom_message" as const, customType: "nerd-plan", content: noPlanEndNote(opts.operator), display: true }],
+				});
+			}
+			text = beforeRetry;
+		} else {
+			// The final plan may leave out the assumptions it was asked about.
+			const kept = { assumptions: reply.assumptions || assumptions, plan: reply.plan };
+			text = planFileText(task, kept, questions.length ? { questions, answer } : undefined);
+			if (opts.lint) {
+				// plan-lint (ticket 065): errors go back once, before the plan is frozen.
+				const calcPrinted = opts.calcLint ? outputNumbers(calcOutputs) : undefined;
+				const findings = lintPlan(text, { checks: opts.checks, ownInput: opts.ownInput, rust, calcPrinted });
+				const errors = findings.filter((f) => f.severity === "error");
+				if (errors.length && !linted) {
+					linted = true;
+					beforeRetry = text + lintSection(errors);
+					assumptions = kept.assumptions;
+					phase = "answered";
+					return {
+						entries: [{ type: "custom_message" as const, customType: "nerd-plan-lint", content: lintRetryMessage(findings), display: true }],
+						continue: true,
+					};
+				}
+				text += lintSection(errors);
+			}
 		}
 		const saved = savePlan(ctx.cwd, text);
 		plannedHere = true;

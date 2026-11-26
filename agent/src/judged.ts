@@ -100,6 +100,12 @@ const MANY = /\b(many|random|randomly|strength|stronger|win|wins|winning|against
 const OWN_TESTS = /\btests?\b/i;
 /** A script of the work's own run as a check: `bash tests/x.sh`, `./x.sh`, `tests/x.py`. */
 const OWN_SCRIPT = /(^|[;&|(]\s*)(?:(?:bash|sh)\s+)?(?:\.\.?\/)?[\w-]+(?:\/[\w.-]+)*\.(sh|py|mjs|js)\b/;
+/**
+ * The work's own program run on arguments: `./rally check-map m.json`, also in a loop (`do ./rally …`).
+ * #1207: the rally run's J1 and J2 checks were this, piped into an assert, and were taken for not running
+ * the program — the lint's retry then lost the whole plan.
+ */
+const OWN_PROGRAM = /(^|[;&|(]\s*|\b(?:do|then|else)\s+)\.\/[\w.-]+\s+[^\s;&|]/;
 /** A count of runs given to a program: `--games 200`, `-n 500`. */
 const COUNT = /(?:^|\s)--?(?:games|runs|rounds|iterations|count|seeds|cases|n)[ =](\d+)\b/g;
 
@@ -139,7 +145,8 @@ export function judgedCoverage(parts: string[], items: { claim: string; cmd?: st
 			return;
 		}
 		const ok = mine.filter((i) => sound(i.cmd as string));
-		const outside = OWN_TESTS.test(text) ? ok : ok.filter((i) => exercisesBehavior(i.cmd as string) || OWN_SCRIPT.test(i.cmd as string));
+		const runs = (cmd: string) => exercisesBehavior(cmd) || OWN_SCRIPT.test(cmd) || OWN_PROGRAM.test(cmd);
+		const outside = OWN_TESTS.test(text) ? ok : ok.filter((i) => runs(i.cmd as string));
 		if (!outside.length) {
 			out.push({
 				part: n,
