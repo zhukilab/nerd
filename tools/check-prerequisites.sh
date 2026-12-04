@@ -223,8 +223,26 @@ case "${NERD_MTP:-auto}:$NERD_MODEL_VARIANT" in on:*|auto:q1mtp) base=$((base + 
 need_mib=$(( base + NERD_CTX * 23 / 1024 ))
 if [ $gpu_ok = 1 ]; then
   if [ -z "$vram_mib" ]; then
-    # Unified memory (GB10 and similar): nvidia-smi reports no total.
-    row OK vram "unified memory (no dedicated total); $NERD_MODEL_VARIANT at ${NERD_CTX} needs about $((need_mib / 1024)).$(( (need_mib % 1024) * 10 / 1024 )) GiB of it"
+    # Unified memory (GB10 and similar): nvidia-smi reports no total, so compare with MemAvailable, the memory
+    # the kernel can hand out now. Not cudaMemGetInfo: on GB10 it reports MemFree and counts the reclaimable
+    # page cache as used (17 GiB less than MemAvailable on a DGX Spark, ticket 1449). A shortfall here is not
+    # a refused start: llama-server allocates what -c/-ngl say, and running out of unified memory has frozen
+    # GB10 machines whole and OOM-killed neighbours. Measured (1449, 64K, one slot, MTP): MemAvailable fell
+    # ~1.2 GiB more than need_mib, and the prompt cache in RAM (NERD_CACHE_RAM) comes on top as it fills.
+    avail_mib=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)
+    want_mib=$(( need_mib + ${NERD_CACHE_RAM:-4096} + 2048 ))
+    gib() { echo "$(( $1 / 1024 )).$(( ($1 % 1024) * 10 / 1024 ))"; }
+    if ! [[ "$avail_mib" =~ ^[0-9]+$ ]]; then
+      row OK vram "unified memory (no dedicated total); $NERD_MODEL_VARIANT at ${NERD_CTX} needs about $(gib "$need_mib") GiB of it"
+    elif [ "$avail_mib" -lt "$need_mib" ]; then
+      row MISSING memory "unified memory: $(gib "$avail_mib") GiB available, $NERD_MODEL_VARIANT at context $NERD_CTX needs about $(gib "$need_mib") GiB" \
+        "free memory first (other GPU jobs share it; on GB10 running out can freeze the machine), or NERD_CTX=32768 in .env"
+    elif [ "$avail_mib" -lt "$want_mib" ]; then
+      row WARN memory "unified memory: $(gib "$avail_mib") GiB available; $NERD_MODEL_VARIANT at context $NERD_CTX needs about $(gib "$need_mib") GiB, plus the prompt cache (NERD_CACHE_RAM ${NERD_CACHE_RAM:-4096} MiB) and a margin: tight" \
+        "free memory first, or a smaller NERD_CTX / NERD_CACHE_RAM in .env"
+    else
+      row OK memory "unified memory: $(gib "$avail_mib") GiB available; $NERD_MODEL_VARIANT at context $NERD_CTX needs about $(gib "$need_mib") GiB"
+    fi
   elif [ "$need_mib" -le $((vram_mib - 512)) ]; then
     row OK vram "$vram_mib MiB; $NERD_MODEL_VARIANT at context $NERD_CTX needs about $need_mib MiB"
   elif [ "$need_mib" -le "$vram_mib" ]; then
