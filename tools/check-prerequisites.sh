@@ -117,6 +117,19 @@ else
   fi
 fi
 
+# Memory llama-server needs for the variant, context and slots, in MiB (KV cache q4_0). Measured: Q1 ~5.8 GiB
+# plus ~23 KiB per token of context (6.5 GiB at 32K, 7.2 GiB at 64K, one slot); Q2's weights are 6.7 GiB alone;
+# the MTP head ~750 MiB more when used (8 GB card under WSL, 64K: 8005 against 7252 MiB; q1mtp with NERD_MTP=off
+# measures as q1, 7176 MiB both, GB10). Each slot beyond the first: ~134 MiB, ~290 MiB with MTP (a draft context
+# per slot; DGX Spark, 4 x 16K: 7513 and 8853 MiB, ticket 1449), budgeted as 150 and 300.
+llama_need_mib() {
+  local base=5900 slot=150 slots=${NERD_SLOTS:-1}
+  [[ "$slots" =~ ^[1-9][0-9]*$ ]] || slots=1
+  [ "$NERD_MODEL_VARIANT" = q2 ] && base=7200
+  case "${NERD_MTP:-auto}:$NERD_MODEL_VARIANT" in on:*|auto:q1mtp) base=$((base + 750)) slot=300 ;; esac
+  echo $(( base + NERD_CTX * 23 / 1024 + (slots - 1) * slot ))
+}
+
 # --- the server on the host (NERD_LLAMA=host or mlx) -------------------------------
 gpu_ok=0 vram_mib="" cc=""
 if [ "$NERD_LLAMA" = mlx ]; then
@@ -146,10 +159,7 @@ elif [ "$NERD_LLAMA" = host ]; then
   else row WARN llama-host "not built yet" "./UP builds it, downloads the model and starts it"; fi
   # Unified memory: the model and its KV cache come out of RAM, and macOS lets
   # the GPU have about two thirds of it.
-  base=5900; [ "$NERD_MODEL_VARIANT" = q2 ] && base=7200
-# the MTP head costs ~750 MiB when it is used; q1mtp with NERD_MTP=off measured as q1 (7176 MiB both, GB10)
-case "${NERD_MTP:-auto}:$NERD_MODEL_VARIANT" in on:*|auto:q1mtp) base=$((base + 750)) ;; esac
-  need_mib=$(( base + NERD_CTX * 23 / 1024 ))
+  need_mib=$(llama_need_mib)
   mem=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
   gpu_mib=$(( mem / 1024 / 1024 * 2 / 3 ))
   if [ "$gpu_mib" -gt 0 ] && [ "$need_mib" -gt "$gpu_mib" ]; then
@@ -211,16 +221,10 @@ else
   row MISSING gpu-in-docker "neither nvidia-container-toolkit nor a CDI spec" "tools/install-prerequisites.sh (installs the toolkit and generates the CDI spec)"
 fi
 
-# --- VRAM against the variant and context --------------------------------------------
-# Measured with KV cache q4_0, one slot: Q1 needs 6.5 GiB at 32K and 7.2 GiB at
-# 64K (about 23 KiB per token of context on top of ~5.8 GiB); Q2's weights are
-# 6.7 GiB alone; q1mtp (Q1 with the MTP head on) takes ~750 MiB more than Q1
-# (8 GB card under WSL, 64K: 8005 against 7252 MiB for the whole device). Overflow is silent on some drivers (WSL2/WDDM: no error, 3-8x
-# slower), so it is better caught here.
-base=5900; [ "$NERD_MODEL_VARIANT" = q2 ] && base=7200
-# the MTP head costs ~750 MiB when it is used; q1mtp with NERD_MTP=off measured as q1 (7176 MiB both, GB10)
-case "${NERD_MTP:-auto}:$NERD_MODEL_VARIANT" in on:*|auto:q1mtp) base=$((base + 750)) ;; esac
-need_mib=$(( base + NERD_CTX * 23 / 1024 ))
+# --- VRAM against the variant, context and slots --------------------------------------
+# llama_need_mib above. Overflow is silent on some drivers (WSL2/WDDM: no error, 3-8x slower), so it is better
+# caught here.
+need_mib=$(llama_need_mib)
 if [ $gpu_ok = 1 ]; then
   if [ -z "$vram_mib" ]; then
     # Unified memory (GB10 and similar): nvidia-smi reports no total, so compare with MemAvailable, the memory
@@ -247,7 +251,7 @@ if [ $gpu_ok = 1 ]; then
     row OK vram "$vram_mib MiB; $NERD_MODEL_VARIANT at context $NERD_CTX needs about $need_mib MiB"
   elif [ "$need_mib" -le "$vram_mib" ]; then
     h="close other GPU users (a desktop takes 200-500 MiB) or set NERD_CTX=32768 in .env"
-    [ "$base" -gt 7200 ] || case "${NERD_MTP:-auto}:$NERD_MODEL_VARIANT" in on:*|auto:q1mtp)
+    [ "$NERD_MODEL_VARIANT" = q2 ] || case "${NERD_MTP:-auto}:$NERD_MODEL_VARIANT" in on:*|auto:q1mtp)
       h="it fit on an 8 GB laptop card at 64K with the desktop on (8005 MiB); if the server is slow or fails to start: NERD_MTP=off in .env (~750 MiB less), or $h" ;; esac
     row WARN vram "$vram_mib MiB; $NERD_MODEL_VARIANT at context $NERD_CTX needs about $need_mib MiB: tight" "$h"
   else
