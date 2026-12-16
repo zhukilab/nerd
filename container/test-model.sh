@@ -49,4 +49,23 @@ eq "split: more parts" "$(nerd_model_more_parts | tr '\n' ' ')" \
 eq "split: served name is part 1" "$name" Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00003.gguf
 NERD_MODEL_GGUF=hf:a/b/x-00002-of-00003.gguf; nerd_model_select >/dev/null; eq "split: not from part 2" "$(nerd_model_more_parts)" ""
 sel q1mtp; eq "single file: no more parts" "$(nerd_model_more_parts)" ""
+# qwen4: a pinned split MoE variant
+unset NERD_MOE_CPU NERD_MOE_CACHE moe_auto
+sel qwen4; eq "qwen4 alias" "$alias" qwen4-35b-a3b; eq "qwen4 moe" "$moe" 1; eq "qwen4 partool" "$partool" 1
+           eq "qwen4 mtp" "$mtp" 0; eq "qwen4 rev pinned" "${#rev}" 40; eq "qwen4 sha" "${#sha}" 64
+           eq "qwen4 local name" "$name" Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+           eq "qwen4 more parts" "$(nerd_model_more_parts)" UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf
+           pin=$(nerd_model_part_pin "$(nerd_model_more_parts)"); eq "qwen4 part 2 size" "${pin%% *}" 11520258240
+           eq "qwen4 part 2 sha" "${#pin}" $((11 + 1 + 64))
+           has "qwen4 no MoE args unless auto says" "$(nerd_server_args)" n-cpu-moe 0
+moe_auto=99; has "qwen4 auto 99" "$(nerd_server_args)" "--n-cpu-moe 99 --moe-cache-mib 2800 -ot per_layer_token_embd\\.weight=CPU" 1
+NERD_MOE_CPU=0;  has "qwen4 NERD_MOE_CPU=0 all on GPU" "$(nerd_server_args)" n-cpu-moe 0
+NERD_MOE_CPU=30 NERD_MOE_CACHE=1500; has "qwen4 explicit" "$(nerd_server_args)" "--n-cpu-moe 30 --moe-cache-mib 1500" 1
+unset NERD_MOE_CPU NERD_MOE_CACHE moe_auto
+has "qwen4 no MTP head" "$(nerd_server_args)" draft-mtp 0
+sel q1mtp; eq "q1mtp moe" "$moe" 0; eq "q1mtp partool" "$partool" 0
+moe_auto=99; has "q1mtp ignores MoE settings" "$(nerd_server_args)" n-cpu-moe 0; unset moe_auto
+eq "moe auto 8 GB" "$(nerd_moe_auto 8192)" 99; eq "moe auto 24 GB" "$(nerd_moe_auto 24576)" 0
+eq "moe auto 128 GB" "$(nerd_moe_auto 131072)" 0; eq "moe auto unknown" "$(nerd_moe_auto "")" 99
+eq "moe auto unified (GB10 says [N/A])" "$(nerd_moe_auto "[N/A]")" 0
 exit $fail

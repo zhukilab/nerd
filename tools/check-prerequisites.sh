@@ -122,10 +122,16 @@ fi
 # the MTP head ~750 MiB more when used (8 GB card under WSL, 64K: 8005 against 7252 MiB; q1mtp with NERD_MTP=off
 # measures as q1, 7176 MiB both, GB10). Each slot beyond the first: ~134 MiB, ~290 MiB with MTP (a draft context
 # per slot; DGX Spark, 4 x 16K: 7513 and 8853 MiB, ticket 1449), budgeted as 150 and 300.
+# qwen4 (MoE, ticket 1736): with its experts in host RAM 5824 MiB at 64K on an 8 GB card (base ~4350); all on
+# the GPU ~20 GB at 64K (GB10, q8_0 KV), budgeted as base 18500. NERD_MOE_CPU=auto means in RAM under 24 GB.
 llama_need_mib() {
-  local base=5900 slot=150 slots=${NERD_SLOTS:-1}
+  local base=5900 slot=150 slots=${NERD_SLOTS:-1} moe=${NERD_MOE_CPU:-auto}
   [[ "$slots" =~ ^[1-9][0-9]*$ ]] || slots=1
   [ "$NERD_MODEL_VARIANT" = q2 ] && base=7200
+  if [ "$NERD_MODEL_VARIANT" = qwen4 ]; then
+    if [ "$moe" = auto ]; then [ -n "$vram_mib" ] && [ "$vram_mib" -ge 24000 ] && moe=0; fi
+    if [ "$moe" = 0 ]; then base=18500; else base=4350; fi
+  fi
   case "${NERD_MTP:-auto}:$NERD_MODEL_VARIANT" in on:*|auto:q1mtp) base=$((base + 750)) slot=300 ;; esac
   echo $(( base + NERD_CTX * 23 / 1024 + (slots - 1) * slot ))
 }
@@ -273,6 +279,11 @@ if [ -n "$ram_kib" ]; then
   if [ "$ram_gib" -lt 8 ]; then row MISSING ram "${ram_gib} GiB" "at least 8 GiB, 16 recommended (model file, Node, Chromium, the build)"
   elif [ "$ram_gib" -lt 15 ]; then row WARN ram "${ram_gib} GiB" "16 GiB recommended$([ $wsl = 1 ] && echo '; WSL2 gets half of the Windows RAM by default (.wslconfig memory=)')"
   else row OK ram "${ram_gib} GiB"; fi
+  # qwen4's 32 GB of weights are mmap'd from the models volume: with less RAM the
+  # experts are read from disk again and again (an 8 GB card under WSL with 25 GiB ran, page cache full).
+  if [ "$NERD_MODEL_VARIANT" = qwen4 ] && [ -z "${NERD_MODEL_GGUF:-}" ] && [ "$ram_gib" -lt 24 ]; then
+    row WARN ram "${ram_gib} GiB; qwen4 maps 32 GB of weights" "24 GiB or more (measured with 25 under WSL), 32+ better$([ $wsl = 1 ] && echo '; .wslconfig [wsl2] memory=')"
+  fi
 fi
 
 # --- disk -----------------------------------------------------------------------------

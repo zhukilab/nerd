@@ -1,0 +1,18 @@
+--- a/tools/server/server-common.cpp
++++ b/tools/server/server-common.cpp
+@@ -1442,7 +1442,14 @@
+     inputs.json_schema            = json_schema.is_null() ? "" : json_schema.dump();
+     inputs.grammar                = grammar;
+     inputs.use_jinja              = opt.use_jinja;
+-    inputs.parallel_tool_calls    = json_value(body, "parallel_tool_calls", caps["supports_parallel_tool_calls"]);
++    // nerd: LLAMA_PARALLEL_TOOL_CALLS=1 makes the default true (OpenAI's) when the request
++    // does not say. Qwen4's template is detected as not supporting parallel calls, and the
++    // server then kept only the first of the calls the model wrote; other models keep the
++    // template's detected capability, unset.
++    const char * nerd_par = std::getenv("LLAMA_PARALLEL_TOOL_CALLS");
++    const bool par_default = (nerd_par && std::string(nerd_par) == "1")
++        || caps["supports_parallel_tool_calls"];
++    inputs.parallel_tool_calls    = json_value(body, "parallel_tool_calls", par_default);
+     inputs.add_generation_prompt  = json_value(body, "add_generation_prompt", true);
+     inputs.continue_final_message = body.contains("continue_final_message") ?
+         common_chat_continuation_parse(body.at("continue_final_message")) :

@@ -118,17 +118,30 @@ if [ "$role" = server ]; then
   model=/models/$name
   if [ "$as_is" = 1 ]; then
     [ -f "$model" ] || die "NERD_MODEL_GGUF: $model not found (a file in the models volume; hf:<owner>/<repo>/<file> downloads one)"
+    for p in $(nerd_model_more_parts); do
+      [ -f "/models/${p##*/}" ] || die "NERD_MODEL_GGUF: part /models/${p##*/} of the split model not found (all parts go in the models volume)"
+    done
   else
     [ -w /models ] || die "/models is not writable by uid $(id -u) (mount a volume there)"
     fetch_model || exit 1
-    # A split GGUF: the other parts, each checked against its own sha256
-    # (NERD_MODEL_SHA256 pins the first part only).
+    # A split GGUF: the other parts, each checked against its own sha256 (a pinned
+    # variant's, nerd_model_part_pin; else what Hugging Face publishes:
+    # NERD_MODEL_SHA256 pins the first part only).
     for p in $(nerd_model_more_parts); do
-      ( file=$p name=${p##*/} size="" sha=""; fetch_model ) || exit 1
+      pin=$(nerd_model_part_pin "$p")
+      ( file=$p name=${p##*/} size=${pin%% *} sha=${pin#* }; fetch_model ) || exit 1
     done
   fi
   [ "$1" = fetch ] && exit 0
   port=${NERD_LLAMA_PORT:-${NERD_PORT:-8080}}
+  # A MoE variant: how many expert layers stay in host RAM, from the card's memory
+  # (NERD_MOE_CPU=auto); a variant whose template hides parallel calls: patch 0002's switch.
+  if [ "${moe:-0}" = 1 ] && [ "${NERD_MOE_CPU:-auto}" = auto ]; then
+    vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')
+    moe_auto=$(nerd_moe_auto "$vram")
+    say "MoE: card ${vram:-unknown} MiB, expert layers in host RAM: $moe_auto (NERD_MOE_CPU=auto)"
+  fi
+  [ "${partool:-0}" = 1 ] && export LLAMA_PARALLEL_TOOL_CALLS=1
   # shellcheck disable=SC2206
   server=(llama-server -m "$model" $(nerd_server_args)
     --host "${NERD_HOST:-127.0.0.1}" --port "$port" ${NERD_LLAMA_ARGS:-})

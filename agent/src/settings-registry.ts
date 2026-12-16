@@ -180,10 +180,10 @@ export const SETTINGS: Setting[] = [
 		name: "NERD_MODEL_VARIANT",
 		owner: "host",
 		group: "model",
-		kind: { type: "choice", choices: ["q1mtp", "q1", "q2"] },
+		kind: { type: "choice", choices: ["q1mtp", "q1", "q2", "qwen4"] },
 		default: "q1mtp",
 		summary:
-			"The model variant: q1mtp (q1 with a multi-token-prediction head, 6.30 GB: generation 1.4-2.2x faster, ~0.75 GB more VRAM, 64K still fits 8 GB but tight), q1 (5.95 GB, fits 8 GB of VRAM at 64K context) or q2 (7.21 GB, 12 GB and up). Unset, it is q1mtp, but q1 for the Mac's own llama-server (NERD_LLAMA=host: the head is not tested with Metal yet). Not used when NERD_MODEL_GGUF names another model.",
+			"The model variant: q1mtp (q1 with a multi-token-prediction head, 6.30 GB: generation 1.4-2.2x faster, ~0.75 GB more VRAM, 64K still fits 8 GB but tight), q1 (5.95 GB, fits 8 GB of VRAM at 64K context), q2 (7.21 GB, 12 GB and up) or qwen4 (Qwen4-35B-A3B MoE, 32 GB in two parts: expert weights in host RAM, ~5.8 GB of VRAM at 64K; needs ~32 GB of RAM for the model; on an 8 GB card generation about half q1mtp's at short context, close at long, prompts faster at long; see NERD_MOE_CPU). Unset, it is q1mtp, but q1 for the Mac's own llama-server (NERD_LLAMA=host: the head is not tested with Metal yet). Not used when NERD_MODEL_GGUF names another model.",
 		apply: "up",
 		level: "user",
 	},
@@ -206,6 +206,28 @@ export const SETTINGS: Setting[] = [
 		default: "1",
 		summary:
 			"Tokens the MTP head drafts per step. 1 is best on an 8 GB Ampere card at long context; 2 was faster on GB10. Measure on yours.",
+		apply: "up",
+		level: "advanced",
+	},
+	{
+		name: "NERD_MOE_CPU",
+		owner: "host",
+		group: "model",
+		kind: { type: "text" },
+		default: "auto",
+		summary:
+			"For a MoE variant (qwen4): how many layers keep their expert weights in host RAM (llama-server --n-cpu-moe); 0 puts everything on the GPU. auto: all of them on a card under 24 GB, none from 24 GB up (measured at 64K: 5.8 GB of VRAM with all in RAM, ~20 GB with none).",
+		apply: "up",
+		level: "advanced",
+	},
+	{
+		name: "NERD_MOE_CACHE",
+		owner: "host",
+		group: "model",
+		kind: { type: "int", min: 0, max: 65536 },
+		default: "2800",
+		summary:
+			"For a MoE variant with experts in host RAM: the GPU cache for the experts in use, in MiB (llama-server --moe-cache-mib). 2800 measured best on an 8 GB card (1500: ~25% slower generation).",
 		apply: "up",
 		level: "advanced",
 	},
@@ -239,7 +261,7 @@ export const SETTINGS: Setting[] = [
 		kind: { type: "text" },
 		default: "",
 		summary:
-			"The model's name on the server. Empty: bonsai2-<variant> (q1mtp is served as bonsai2-q1: the same weights), or the file's name without .gguf for NERD_MODEL_GGUF.",
+			"The model's name on the server. Empty: bonsai2-<variant> (q1mtp is served as bonsai2-q1: the same weights), qwen4-35b-a3b for qwen4, or the file's name without .gguf for NERD_MODEL_GGUF.",
 		apply: "up",
 		level: "advanced",
 	},

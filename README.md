@@ -359,8 +359,20 @@ The variant is the server's: `NERD_MODEL_VARIANT=q2` in `.env` and `./UP`
 docker run -d --name nerd-llm --network nerd-net --gpus all -e NERD_MODEL_VARIANT=q2 -v nerd-models:/models nerd:server
 ```
 
-All variants need the fork; stock llama.cpp rejects these quantizations or
+All Bonsai variants need the fork; stock llama.cpp rejects these quantizations or
 loads them and produces garbage.
+
+**`qwen4`** is another model, not Bonsai: Qwen4-35B-A3B (a mixture of experts,
+3B active), unsloth's `UD-IQ4_XS` GGUF in two parts, 32 GB, served as
+`qwen4-35b-a3b`. On a card under 24 GB its expert weights stay in host RAM and
+the hot ones are cached on the GPU (`NERD_MOE_CPU`, `NERD_MOE_CACHE`): 5.8 GB of
+VRAM at 64K, but ~32 GB of host RAM for the model (under WSL raise `.wslconfig`
+`memory=`). Measured on the RTX 3080 Laptop at 64K: generation 22-25 t/s
+(q1mtp 43-49) after short prompts, 21 t/s (q1mtp 24.5) at 56K; prompts at 56K
+392 t/s (q1mtp 251). On GB10 with everything on the GPU: 54-61 t/s. Standard
+benchmarks against q1mtp: BFCL tool calling 80.5 vs 87.9 % (it calls tools one
+at a time), IFEval equal (78-79 %). The image patches the fork for it
+(`container/llama-patches/`: its pre-tokenizer, and parallel tool calls).
 
 Another model: `NERD_MODEL_GGUF=hf:<owner>/<repo>/<file>.gguf` in `.env`
 (downloaded once, its sha256 checked against what Hugging Face publishes), or
@@ -371,7 +383,7 @@ MLX format: `NERD_LLAMA=mlx` ([docs/MACOS.md](docs/MACOS.md)).
 ### Settings
 
 Server defaults, each overridable in the server's environment (through
-`./UP`: `NERD_CTX`, `NERD_MODEL_VARIANT`, `NERD_MTP`, `NERD_MTP_DRAFT` in `.env`,
+`./UP`: `NERD_CTX`, `NERD_MODEL_VARIANT`, `NERD_MTP`, `NERD_MTP_DRAFT`, `NERD_MOE_CPU`, `NERD_MOE_CACHE` in `.env`,
 the rest in `compose.override.yaml`, docs/OPERATE.md): context `NERD_CTX=65536`,
 KV cache `NERD_KV=q4_0`, `NERD_NGL=99` (all layers on the GPU), flash attention
 on, `NERD_SLOTS=1`, prompt cache in host RAM `NERD_CACHE_RAM=4096` MiB (a context

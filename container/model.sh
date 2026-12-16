@@ -14,9 +14,22 @@
 # (--spec-type draft-mtp, nerd_server_args) generation was measured 1.4-2.2x
 # faster on an 8 GB Ampere card and on GB10, for ~0.75-0.9 GB more GPU memory;
 # 64K context still fits 8 GB.
+# qwen4: Qwen4-35B-A3B (MoE, 3B active), unsloth's UD-IQ4_XS, two parts (the second
+# is the per-layer n-gram embedding table, 11.5 GB). With moe=1 the server keeps
+# expert weights in host RAM and caches the hot ones on the GPU (nerd_server_args,
+# NERD_MOE_CPU / NERD_MOE_CACHE): measured on an 8 GB laptop card at 64K, 5.8 GB of
+# VRAM, generation 22-25 tok/s against Bonsai q1mtp's 43-49 at short context and
+# 21 against 24.5 at 56K, prompt processing faster at long context (ticket 1736).
+# Needs ~32 GB of host RAM for the weights (mmap'd) besides the system.
 nerd_model() {
-  repo=prism-ml/Ternary-Bonsai-2-27B-gguf rev=main mtp=0
+  repo=prism-ml/Ternary-Bonsai-2-27B-gguf rev=main mtp=0 moe=0 partool=0
   case "${1:-q1mtp}" in
+    # partool=1: the server is started with LLAMA_PARALLEL_TOOL_CALLS=1 (llama patch
+    # 0002): Qwen4's template is detected as unable to do parallel calls, and without
+    # it the server kept only the first of several calls the model wrote.
+    qwen4) repo=unsloth/Qwen4-35B-A3B-GGUF rev=3260a77d6f04ad2a5b227b1915b6a1d148140fad moe=1 partool=1
+        file=UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf; size=20516282464
+        sha=9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832 ;;
     q1) file=Ternary-Bonsai-2-27B-PTQ1_0.gguf; size=5946648928
         sha=53107f530aa52eb00912263ab1ee29bd199261c87cd7b4ad4ca1318c1fe33ee3 ;;
     q2) file=Ternary-Bonsai-2-27B-PQ2_0.gguf; size=7206168928
@@ -49,10 +62,14 @@ nerd_model() {
 nerd_model_select() {
   local spec=${NERD_MODEL_GGUF:-${NERD_MODEL_FILE:-}} path v=${NERD_MODEL_VARIANT:-q1mtp}
   rev=main as_is=0 mtp=0
+  moe=0 partool=0
   if [ -z "$spec" ]; then
-    nerd_model "$v" || { echo "NERD_MODEL_VARIANT must be q1, q2 or q1mtp, not '${NERD_MODEL_VARIANT}'"; return 1; }
-    name=$file
-    alias=${NERD_MODEL_ALIAS:-bonsai2-${v%mtp}}
+    nerd_model "$v" || { echo "NERD_MODEL_VARIANT must be q1, q2, q1mtp or qwen4, not '${NERD_MODEL_VARIANT}'"; return 1; }
+    name=${file##*/}
+    case "$v" in
+      qwen4) alias=${NERD_MODEL_ALIAS:-qwen4-35b-a3b} ;;
+      *) alias=${NERD_MODEL_ALIAS:-bonsai2-${v%mtp}} ;;
+    esac
     return 0
   fi
   case "$spec" in
@@ -83,6 +100,27 @@ nerd_model_more_parts() {
   local base=${file%-00001-of-*} n=${file##*-of-} i
   n=${n%.gguf}
   for ((i = 2; i <= 10#$n; i++)); do printf '%s-%05d-of-%s.gguf\n' "$base" "$i" "$n"; done
+}
+
+# "size sha256" pinned for a later part of a pinned variant's split GGUF (repo
+# path), or nothing: then the part is checked against what Hugging Face publishes.
+nerd_model_part_pin() {
+  case "$1" in
+    UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf)
+      echo "11520258240 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4" ;;
+  esac
+}
+
+# Expert layers to keep in host RAM for a MoE variant when NERD_MOE_CPU is auto,
+# from the card's memory in MiB ($1): all of them (99) below 24 GB, none at 24 GB
+# and up. Measured, Qwen4 at 64K, one slot: all experts in RAM with a 2800 MiB GPU
+# cache take 5.8 GB of VRAM; everything on the GPU ~20 GB (ticket 1736). "[N/A]"
+# is what nvidia-smi says of unified memory (GB10): none, the GPU has it all
+# (there 61 tok/s against 52 with the experts "in RAM"); nothing known: all in RAM.
+nerd_moe_auto() {
+  [ "${1:-}" = "[N/A]" ] && { echo 0; return; }
+  [[ "${1:-}" =~ ^[0-9]+$ ]] || { echo 99; return; }
+  if [ "$1" -lt 24000 ]; then echo 99; else echo 0; fi
 }
 
 # Size and sha256 of a Hugging Face file, as its resolve URL's headers give
@@ -124,7 +162,16 @@ nerd_server_args() {
     on) spec=on ;;
   esac
   [ -n "$spec" ] && spec=" --spec-type draft-mtp --spec-draft-n-max ${NERD_MTP_DRAFT:-1}"
+  # A MoE variant (moe=1): expert weights of the first NERD_MOE_CPU layers in host
+  # RAM (auto: moe_auto, which the caller sets from the card's memory with
+  # nerd_moe_auto; 0 = all on the GPU), the hot ones cached on the GPU
+  # (NERD_MOE_CACHE MiB), and Qwen4's n-gram embedding table in RAM.
+  local moe_args="" n
+  if [ "${moe:-0}" = 1 ]; then
+    n=${NERD_MOE_CPU:-auto}; [ "$n" = auto ] && n=${moe_auto:-0}
+    [ "$n" != 0 ] && moe_args=" --n-cpu-moe $n --moe-cache-mib ${NERD_MOE_CACHE:-2800} -ot per_layer_token_embd\\.weight=CPU"
+  fi
   local v=${NERD_MODEL_VARIANT:-q1mtp}
   echo "--alias ${alias:-bonsai2-${v%mtp}} -c ${NERD_CTX:-65536} -ctk ${NERD_KV:-q4_0} -ctv ${NERD_KV:-q4_0}" \
-    "-ngl ${NERD_NGL:-99} -fa on -np ${NERD_SLOTS:-1} --cache-ram ${NERD_CACHE_RAM:-4096} --jinja$spec"
+    "-ngl ${NERD_NGL:-99} -fa on -np ${NERD_SLOTS:-1} --cache-ram ${NERD_CACHE_RAM:-4096} --jinja$spec$moe_args"
 }

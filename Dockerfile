@@ -47,8 +47,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN git clone --depth 1 -b "${LLAMA_REF}" "${LLAMA_REPO}" /src
 # Our patches on top of the tag, in name order (tools/llama-host.sh applies the
 # same): 0001 — the "qwen4" pre-tokenizer of Qwen4 GGUFs, as upstream maps it;
-# 0002 — parallel_tool_calls defaults to true (OpenAI's default; Pi does not send
-# it, and with Qwen4's template the server kept only the first call).
+# 0002 — LLAMA_PARALLEL_TOOL_CALLS=1 makes parallel_tool_calls default to true
+# (container/model.sh sets it for qwen4, whose template hides parallel calls; Pi
+# does not send the field, and the server kept only the first call).
 COPY container/llama-patches/ /patches/
 RUN set -e; for p in /patches/*.patch; do [ -e "$p" ] || continue; git -C /src apply "$p"; done
 # Static llama/ggml libraries: one binary that needs only the CUDA runtime
@@ -66,7 +67,8 @@ RUN cmake -S /src -B /src/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
  && cmake --build /src/build -j "$(nproc)" --target llama-server \
  && install -D /src/build/bin/llama-server /out/llama-server \
- && { git -C /src rev-parse HEAD; ls /patches; } > /out/llama-ref
+ && { p=$(cat /patches/*.patch 2>/dev/null | sha256sum | cut -c1-12); \
+      echo "$(git -C /src rev-parse HEAD)${p:++$p}"; } > /out/llama-ref
 
 # --- server ------------------------------------------------------------------
 FROM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu${CUDA_UBUNTU_VERSION} AS server

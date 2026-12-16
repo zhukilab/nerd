@@ -83,16 +83,26 @@ compilers() {
   say "compilers: $cc, $cxx${sdk:+ (SDK $sdk)}"
 }
 
+# What a build is: the tag, plus a hash of our patches on top of it
+# (container/llama-patches, the same the image applies, as its REF records). A
+# changed patch set builds again, and a server running an older build restarts.
+build_id() {
+  local patches=("$NERD_ROOT"/container/llama-patches/*.patch)
+  if [ -e "${patches[0]}" ]; then
+    echo "$ref+$(cat "${patches[@]}" | sha256 /dev/stdin | cut -c1-12)"
+  else
+    echo "$ref"
+  fi
+}
+
 build() {
   for t in git cmake curl; do
     command -v "$t" >/dev/null 2>&1 || die "$t not found (macOS: brew install $t; the compiler: xcode-select --install)"
   done
   mkdir -p "$dir"
-  # Our patches on top of the tag (container/llama-patches, the same the image
-  # applies) are part of what was built: a changed patch set builds again.
-  local patches=("$NERD_ROOT"/container/llama-patches/*.patch) want=$ref p
+  local patches=("$NERD_ROOT"/container/llama-patches/*.patch) want p
   [ -e "${patches[0]}" ] || patches=()
-  [ ${#patches[@]} -gt 0 ] && want="$ref+$(cat "${patches[@]}" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-12)"
+  want=$(build_id)
   if [ -x "$bin" ] && [ "$(cat "$src/REF" 2>/dev/null)" = "$want" ] && [ "${NERD_REBUILD:-0}" != 1 ]; then
     say "llama-server $want already built: $bin"; return 0
   fi
@@ -123,12 +133,19 @@ build() {
 
 fetch() {
   fetch_one
-  [ "$as_is" = 1 ] && return 0
-  # A split GGUF: the other parts, each checked against its own sha256
-  # (NERD_MODEL_SHA256 pins the first part only).
-  local p
+  local p pin
+  if [ "$as_is" = 1 ]; then
+    for p in $(nerd_model_more_parts); do
+      [ -f "$models/${p##*/}" ] || die "NERD_MODEL_GGUF: part $models/${p##*/} of the split model not found (all parts go next to the first)"
+    done
+    return 0
+  fi
+  # A split GGUF: the other parts, each checked against its own sha256 (a pinned
+  # variant's, nerd_model_part_pin; else what Hugging Face publishes:
+  # NERD_MODEL_SHA256 pins the first part only).
   for p in $(nerd_model_more_parts); do
-    ( file=$p name=${p##*/} size="" sha="" model=$models/${p##*/}; fetch_one ) || exit 1
+    pin=$(nerd_model_part_pin "$p")
+    ( file=$p name=${p##*/} size=${pin%% *} sha=${pin#* } model=$models/${p##*/}; fetch_one ) || exit 1
   done
 }
 
@@ -177,9 +194,12 @@ start() {
   # shellcheck disable=SC2046,SC2086
   set -- "$bin" -m "$model" $(nerd_server_args) --host "$bind" --port "$port" ${NERD_LLAMA_ARGS:-}
   # A server started with other settings (a variant or context changed in
-  # .env) is restarted, as ./UP replaces a server container whose settings changed.
+  # .env), or from another build (a new tag or patch set), is restarted, as ./UP
+  # replaces a server container whose settings changed.
+  local sig; sig="$* build=$(build_id)"
+  [ "${partool:-0}" = 1 ] && export LLAMA_PARALLEL_TOOL_CALLS=1
   if pid=$(running_pid); then
-    if [ "$(cat "$argsf" 2>/dev/null)" = "$*" ] && [ "${NERD_REBUILD:-0}" != 1 ]; then say "already running with these settings (pid $pid)"; return 0; fi
+    if [ "$(cat "$argsf" 2>/dev/null)" = "$sig" ] && [ "${NERD_REBUILD:-0}" != 1 ]; then say "already running with these settings (pid $pid)"; return 0; fi
     say "running with other settings (pid $pid), restarting; was: $(cat "$argsf" 2>/dev/null || echo unknown)"
     stop
   fi
@@ -189,7 +209,7 @@ start() {
   say "starting: $* (log $log)"
   nohup "$@" > "$log" 2>&1 &
   echo $! > "$pidf"
-  echo "$*" > "$argsf"
+  echo "$sig" > "$argsf"
   for _ in $(seq 600); do
     kill -0 "$(cat "$pidf")" 2>/dev/null || { tail -30 "$log" >&2; die "llama-server exited during startup (log above; out of memory? NERD_CTX=32768 in .env)"; }
     up && { say "serving on $bind:$port, pid $(cat "$pidf")"; return 0; }
