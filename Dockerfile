@@ -45,6 +45,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         git cmake ninja-build build-essential ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 RUN git clone --depth 1 -b "${LLAMA_REF}" "${LLAMA_REPO}" /src
+# Our patches on top of the tag, in name order (tools/llama-host.sh applies the
+# same): 0001 — the "qwen4" pre-tokenizer of Qwen4 GGUFs, as upstream maps it.
+COPY container/llama-patches/ /patches/
+RUN set -e; for p in /patches/*.patch; do [ -e "$p" ] || continue; git -C /src apply "$p"; done
 # Static llama/ggml libraries: one binary that needs only the CUDA runtime
 # libraries of the final image. GGML_NATIVE=OFF so the CPU code does not depend
 # on the build machine's CPU. LLAMA_USE_PREBUILT_UI=OFF: no web UI in the
@@ -60,7 +64,7 @@ RUN cmake -S /src -B /src/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
  && cmake --build /src/build -j "$(nproc)" --target llama-server \
  && install -D /src/build/bin/llama-server /out/llama-server \
- && git -C /src rev-parse HEAD > /out/llama-ref
+ && { git -C /src rev-parse HEAD; ls /patches; } > /out/llama-ref
 
 # --- server ------------------------------------------------------------------
 FROM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu${CUDA_UBUNTU_VERSION} AS server

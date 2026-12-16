@@ -121,6 +121,11 @@ if [ "$role" = server ]; then
   else
     [ -w /models ] || die "/models is not writable by uid $(id -u) (mount a volume there)"
     fetch_model || exit 1
+    # A split GGUF: the other parts, each checked against its own sha256
+    # (NERD_MODEL_SHA256 pins the first part only).
+    for p in $(nerd_model_more_parts); do
+      ( file=$p name=${p##*/} size="" sha=""; fetch_model ) || exit 1
+    done
   fi
   [ "$1" = fetch ] && exit 0
   port=${NERD_LLAMA_PORT:-${NERD_PORT:-8080}}

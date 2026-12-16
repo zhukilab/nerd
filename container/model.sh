@@ -74,6 +74,17 @@ nerd_model_select() {
   alias=${NERD_MODEL_ALIAS:-${name%.gguf}}
 }
 
+# The other parts of a split GGUF named by its first part
+# (<base>-00001-of-0000N.gguf, as llama.cpp's gguf-split writes them): prints
+# the repo paths of parts 2..N, one per line; nothing for a single file.
+# llama-server is given the first part and opens the rest from its directory.
+nerd_model_more_parts() {
+  case "$file" in *-00001-of-[0-9][0-9][0-9][0-9][0-9].gguf) ;; *) return 0 ;; esac
+  local base=${file%-00001-of-*} n=${file##*-of-} i
+  n=${n%.gguf}
+  for ((i = 2; i <= 10#$n; i++)); do printf '%s-%05d-of-%s.gguf\n' "$base" "$i" "$n"; done
+}
+
 # Size and sha256 of a Hugging Face file, as its resolve URL's headers give
 # them (X-Linked-Size, X-Linked-Etag: the LFS object's sha256). Fills size, and
 # sha unless it is already set (NERD_MODEL_SHA256 pins it). Returns 1 if the

@@ -88,13 +88,21 @@ build() {
     command -v "$t" >/dev/null 2>&1 || die "$t not found (macOS: brew install $t; the compiler: xcode-select --install)"
   done
   mkdir -p "$dir"
-  if [ -x "$bin" ] && [ "$(cat "$src/REF" 2>/dev/null)" = "$ref" ] && [ "${NERD_REBUILD:-0}" != 1 ]; then
-    say "llama-server $ref already built: $bin"; return 0
+  # Our patches on top of the tag (container/llama-patches, the same the image
+  # applies) are part of what was built: a changed patch set builds again.
+  local patches=("$NERD_ROOT"/container/llama-patches/*.patch) want=$ref p
+  [ -e "${patches[0]}" ] || patches=()
+  [ ${#patches[@]} -gt 0 ] && want="$ref+$(cat "${patches[@]}" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-12)"
+  if [ -x "$bin" ] && [ "$(cat "$src/REF" 2>/dev/null)" = "$want" ] && [ "${NERD_REBUILD:-0}" != 1 ]; then
+    say "llama-server $want already built: $bin"; return 0
   fi
   compilers
   rm -rf "$src"
   say "cloning $repo_url at $ref"
   git -c advice.detachedHead=false clone -q --depth 1 -b "$ref" "$repo_url" "$src"
+  for p in ${patches[@]+"${patches[@]}"}; do
+    git -C "$src" apply "$p" || die "patch does not apply to $ref: $p"
+  done
   # Metal is on by default on macOS (the shaders embedded in the binary).
   # GGML_NATIVE: this machine's CPU, it is built where it runs. The full
   # output goes to the log (nerd_log), only the last lines to the screen.
@@ -109,11 +117,22 @@ build() {
   cmake --build "$src/build" -j "$ncpu" --target llama-server >> "$dir/cmake.log" 2>&1 \
     || { tail -30 "$dir/cmake.log"; cat "$dir/cmake.log" >> "${NERD_LOG:-/dev/null}"; die "build failed (whole output in the log)"; }
   [ -x "$bin" ] || die "build finished without $bin"
-  echo "$ref" > "$src/REF"
+  echo "$want" > "$src/REF"
   say "built: $bin"
 }
 
 fetch() {
+  fetch_one
+  [ "$as_is" = 1 ] && return 0
+  # A split GGUF: the other parts, each checked against its own sha256
+  # (NERD_MODEL_SHA256 pins the first part only).
+  local p
+  for p in $(nerd_model_more_parts); do
+    ( file=$p name=${p##*/} size="" sha="" model=$models/${p##*/}; fetch_one ) || exit 1
+  done
+}
+
+fetch_one() {
   local part=$model.part ok=$model.sha256-ok have url t0=$SECONDS msize msha
   mkdir -p "$models"
   if [ "$as_is" = 1 ]; then

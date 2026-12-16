@@ -41,5 +41,12 @@ sel q1; NERD_MTP=on; has "q1 NERD_MTP=on asks for the head" "$(nerd_server_args)
 NERD_MODEL_VARIANT=q3; msg=$(nerd_model_select); eq "bad variant refused" "$?" 1; has "bad variant message" "$msg" q1mtp 1
 unset NERD_MODEL_VARIANT; NERD_MODEL_GGUF=other.gguf; nerd_model_select >/dev/null
 eq "local gguf: mtp off" "$mtp" 0; has "local gguf: no head" "$(nerd_server_args)" draft-mtp 0
-NERD_MTP=on; has "local gguf NERD_MTP=on" "$(nerd_server_args)" draft-mtp 1
+NERD_MTP=on; has "local gguf NERD_MTP=on" "$(nerd_server_args)" draft-mtp 1; unset NERD_MTP
+# a split GGUF: the parts after the first; a single file has none
+NERD_MODEL_GGUF=hf:unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00003.gguf; nerd_model_select >/dev/null
+eq "split: more parts" "$(nerd_model_more_parts | tr '\n' ' ')" \
+  "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00003.gguf UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00003-of-00003.gguf "
+eq "split: served name is part 1" "$name" Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00003.gguf
+NERD_MODEL_GGUF=hf:a/b/x-00002-of-00003.gguf; nerd_model_select >/dev/null; eq "split: not from part 2" "$(nerd_model_more_parts)" ""
+sel q1mtp; eq "single file: no more parts" "$(nerd_model_more_parts)" ""
 exit $fail
