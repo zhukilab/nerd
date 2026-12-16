@@ -46,7 +46,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 RUN git clone --depth 1 -b "${LLAMA_REF}" "${LLAMA_REPO}" /src
 # Our patches on top of the tag, in name order (tools/llama-host.sh applies the
-# same): 0001 — the "qwen4" pre-tokenizer of Qwen4 GGUFs, as upstream maps it.
+# same): 0001 — the "qwen4" pre-tokenizer of Qwen4 GGUFs, as upstream maps it;
+# 0002 — parallel_tool_calls defaults to true (OpenAI's default; Pi does not send
+# it, and with Qwen4's template the server kept only the first call).
 COPY container/llama-patches/ /patches/
 RUN set -e; for p in /patches/*.patch; do [ -e "$p" ] || continue; git -C /src apply "$p"; done
 # Static llama/ggml libraries: one binary that needs only the CUDA runtime
