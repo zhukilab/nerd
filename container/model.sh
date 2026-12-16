@@ -169,6 +169,7 @@ nerd_server_args() {
   local moe_args="" n
   if [ "${moe:-0}" = 1 ]; then
     n=${NERD_MOE_CPU:-auto}; [ "$n" = auto ] && n=${moe_auto:-0}
+    [[ "$n" =~ ^[0-9]+$ ]] || n=99   # not a count (a typo in .env): the safe split, all in RAM
     [ "$n" != 0 ] && moe_args=" --n-cpu-moe $n --moe-cache-mib ${NERD_MOE_CACHE:-2800} -ot per_layer_token_embd\\.weight=CPU"
   fi
   local v=${NERD_MODEL_VARIANT:-q1mtp}

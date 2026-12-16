@@ -67,7 +67,7 @@ RUN cmake -S /src -B /src/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
  && cmake --build /src/build -j "$(nproc)" --target llama-server \
  && install -D /src/build/bin/llama-server /out/llama-server \
- && { p=$(cat /patches/*.patch 2>/dev/null | sha256sum | cut -c1-12); \
+ && { p=$(ls /patches/*.patch >/dev/null 2>&1 && cat /patches/*.patch | sha256sum | cut -c1-12); \
       echo "$(git -C /src rev-parse HEAD)${p:++$p}"; } > /out/llama-ref
 
 # --- server ------------------------------------------------------------------

@@ -129,7 +129,8 @@ llama_need_mib() {
   [[ "$slots" =~ ^[1-9][0-9]*$ ]] || slots=1
   [ "$NERD_MODEL_VARIANT" = q2 ] && base=7200
   if [ "$NERD_MODEL_VARIANT" = qwen4 ]; then
-    if [ "$moe" = auto ]; then [ -n "$vram_mib" ] && [ "$vram_mib" -ge 24000 ] && moe=0; fi
+    # auto: no card memory known here means unified memory (GB10, a Mac), where the server keeps it all on the GPU
+    if [ "$moe" = auto ]; then { [ -z "$vram_mib" ] || [ "$vram_mib" -ge 24000 ]; } && moe=0; fi
     if [ "$moe" = 0 ]; then base=18500; else base=4350; fi
   fi
   case "${NERD_MTP:-auto}:$NERD_MODEL_VARIANT" in on:*|auto:q1mtp) base=$((base + 750)) slot=300 ;; esac

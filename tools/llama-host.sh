@@ -191,6 +191,9 @@ fetch_one() {
 }
 
 start() {
+  # NERD_MOE_CPU=auto on the host: a Mac's memory is unified, so a MoE variant's
+  # experts stay with the GPU (nerd_moe_auto's answer for unified memory)
+  moe_auto=$(nerd_moe_auto "[N/A]")
   # shellcheck disable=SC2046,SC2086
   set -- "$bin" -m "$model" $(nerd_server_args) --host "$bind" --port "$port" ${NERD_LLAMA_ARGS:-}
   # A server started with other settings (a variant or context changed in
