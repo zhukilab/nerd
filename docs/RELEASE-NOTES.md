@@ -3,7 +3,7 @@
 Newest first. Each release names the range of commits it covers; earlier history is in `git log`.
 A shorter version for people: [RELEASE-NOTES-human.md](RELEASE-NOTES-human.md).
 
-## Unreleased (prepared 2026-12-17)
+## 2026-12-17
 
 Range: GitHub `000e007..` (the commits after the 2026-11-26 release).
 

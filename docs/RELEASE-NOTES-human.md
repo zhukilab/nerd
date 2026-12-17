@@ -2,7 +2,7 @@ Full reference: [RELEASE-NOTES.md](RELEASE-NOTES.md).
 
 # Release notes — short version
 
-## Unreleased (prepared 2026-12-17)
+## 2026-12-17
 
 You can now choose Qwen4-35B-A3B as the model. Bonsai `q1mtp` stays the default. Start with "Update".
 
