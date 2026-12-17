@@ -265,6 +265,7 @@ if [ $gpu_ok = 1 ]; then
     case "$NERD_MODEL_VARIANT" in
       q2) h="NERD_MODEL_VARIANT=q1 in .env" ;;
       q1mtp) h="NERD_MTP=off in .env (the head unused: ~750 MiB less, measured), or NERD_CTX=32768" ;;
+      qwen4) h="NERD_MOE_CPU=99 in .env (expert weights in host RAM: ~5.8 GB of VRAM at 64K, measured), or NERD_CTX=32768" ;;
       *) h="NERD_CTX=32768 in .env (Q1 at 32K: about 6.6 GiB)" ;;
     esac
     row MISSING vram "$vram_mib MiB; $NERD_MODEL_VARIANT at context $NERD_CTX needs about $need_mib MiB" "$h"

@@ -25,6 +25,10 @@
 #   server:
 #   NERD_MODEL_VARIANT  q1mtp (Bonsai 2 PTQ1_0 with an MTP head, 6.30 GB, default;
 #                       container/model.sh) | q1 (PTQ1_0, 5.95 GB) | q2 (PQ2_0, 7.21 GB)
+#                       | qwen4 (Qwen4-35B-A3B MoE, UD-IQ4_XS, two parts, 32 GB)
+#   NERD_MOE_CPU        qwen4: layers whose experts stay in host RAM; auto (all under
+#                       24 GB of VRAM, none from 24 GB or on unified memory) | 0 | N
+#   NERD_MOE_CACHE      qwen4, experts in RAM: their GPU cache in MiB (2800)
 #   NERD_MTP            auto (the head when the variant has one) | on | off
 #   NERD_MTP_DRAFT      tokens the head drafts per step (1)
 #   NERD_MODEL_GGUF     another GGUF instead of a variant: hf:<owner>/<repo>/<file>.gguf[@rev]

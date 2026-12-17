@@ -3,8 +3,9 @@
 # variant, as the Hugging Face API lists them (/api/models/<repo>/tree/main,
 # lfs.oid is the sha256), pinned so a changed upstream file is noticed rather
 # than used. Sourced by the image's entrypoint and by tools/llama-host.sh (the
-# server on the host, macOS); sets repo, rev, file, size, sha and mtp (1: the
-# file carries a multi-token-prediction head) for $1 (q1 | q2 | q1mtp), or
+# server on the host, macOS); sets repo, rev, file, size, sha, mtp (1: the
+# file carries a multi-token-prediction head the server uses by default), moe and
+# partool (see qwen4 below) for $1 (q1 | q2 | q1mtp | qwen4), or
 # returns 1.
 # q1mtp: PrismML's PTQ1_0 file byte for byte (all 851 tensors) with Qwen 3.8
 # 27B's MTP head grafted on as block 64 (from unsloth's Qwen3.8-27B GGUF; the
@@ -50,7 +51,7 @@ nerd_model() {
 #                   a file already in the models volume (or directory): used
 #                   as it is, nothing downloaded (NERD_MODEL_FILE, the older
 #                   name, means the same)
-#   neither:        the pinned variant NERD_MODEL_VARIANT (q1 | q2 | q1mtp)
+#   neither:        the pinned variant NERD_MODEL_VARIANT (q1 | q2 | q1mtp | qwen4)
 # Sets repo, file (path in the repo), rev, name (the local file), size and sha
 # (empty while not known: an unpinned hf: file before its first download),
 # as_is (1: use the file as it is), mtp (1: a variant with an MTP head) and
