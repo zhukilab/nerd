@@ -302,7 +302,8 @@ if [ "$NERD_MODEL_VARIANT" = qwen4 ] && [ -z "${NERD_MODEL_GGUF:-}" ]; then
   # want counts ~7 GB of model (Bonsai); qwen4 needs 25 more unless its last part is downloaded (looked
   # up with the agent's image when it is here: no other image is pulled for this)
   have_q4=0
-  [ $have_img = 1 ] && docker run --rm --entrypoint test -v "${NERD_MODELS_VOLUME:-nerd-models}":/m "$NERD_IMAGE" \
+  # the volume first: docker run -v would create a missing one, and a check changes nothing
+  [ $have_img = 1 ] && docker volume inspect "${NERD_MODELS_VOLUME:-nerd-models}" >/dev/null 2>&1 && docker run --rm --entrypoint test -v "${NERD_MODELS_VOLUME:-nerd-models}":/m "$NERD_IMAGE" \
     -s /m/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf >/dev/null 2>&1 && have_q4=1
   [ $have_q4 = 1 ] || want=$((want + 25))
 fi
