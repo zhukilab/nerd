@@ -61,13 +61,16 @@ community graft, pinned like the others): the server runs speculative decoding
 with it (`--spec-type draft-mtp`), the head drafts the next token and the model
 verifies it in the same step, 1.4-2.2x faster generation for ~750 MiB of GPU
 memory. Without the head (`NERD_MTP=off`) it answers exactly as PTQ1_0.
-The weights are not in the image; the server's entrypoint downloads them on
-first start into `/models`, resumably, and checks size and sha256 against
-values pinned in `container/model.sh`.
+The other option, `qwen4`, is Qwen4-35B-A3B, a mixture of experts in two GGUF
+parts (32 GB), whose expert weights stay in host RAM on cards under 24 GB
+(`NERD_MOE_CPU`). The weights are not in the image; the server's entrypoint
+downloads them on first start into `/models`, resumably, and checks size and
+sha256 against values pinned in `container/model.sh`.
 
 **llama-server** is built in the Dockerfile's first stage from a pinned fork
-tag, for one GPU architecture (`CUDA_ARCH`), statically linked against
-llama/ggml so the server image needs only the CUDA runtime libraries. It
+tag plus our patches (`container/llama-patches/`), for one GPU architecture
+(`CUDA_ARCH`), statically linked against llama/ggml so the server image needs
+only the CUDA runtime libraries. It
 listens on its container's network (`<name>-net`, no port published; on
 loopback when the containers share a namespace): one slot, flash attention,
 KV cache q4_0, prompt cache in host RAM (`NERD_CACHE_RAM`, 4096 MiB: a context

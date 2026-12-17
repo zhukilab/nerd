@@ -18,7 +18,7 @@ says otherwise.
 
 | | llama-server, Metal (`NERD_LLAMA=host`, the default) | MLX (`NERD_LLAMA=mlx`) |
 |---|---|---|
-| what runs | PrismML's llama.cpp fork, built on the Mac (same tag as the Linux image) | mlx-vlm's server in a Python venv, nothing to compile |
+| what runs | PrismML's llama.cpp fork, built on the Mac (same tag and patches as the Linux image) | mlx-vlm's server in a Python venv, nothing to compile |
 | the model | q1, the PTQ1_0 GGUF, 5.95 GB. Linux defaults to q1mtp, the same file with a multi-token-prediction head; on the Mac it is not tested with Metal yet, so q1 stays the default here ([Trying the MTP head](#trying-the-mtp-head-q1mtp)) | the same weights in MLX 2-bit, 8.6 GB |
 | memory | 16 GB works (tight), 24 GB+ comfortable | 24 GB+ recommended; on 16 GB `tools/check-prerequisites.sh` flags 64K as too much: `NERD_CTX=32768` |
 | speed, M1 Pro 16 GB | writing 4.6 tokens/s; reading the prompt 70–90 tokens/s (an older fork tag; the current one is not measured on a Mac); each turn reads only what is new (100–200 tokens), the rest is kept | writing about 11 tokens/s; reading the prompt about 50 tokens/s. mlx-vlm keeps nothing by default: every turn read the whole prompt again (52 s for 2.5K tokens, minutes at 30K). nerd now turns on its prefix cache (`NERD_MLX_APC`, on) — checked on Linux's CPU mlx, not yet on a Mac |
@@ -94,7 +94,8 @@ for a name set twice the last line wins).
 With 16 GB, set `NERD_CTX=32768` there if memory gets tight.
 
 What the first `./UP` does, in order: clones the llama.cpp fork into `~/.nerd`
-and builds llama-server with Metal (a few minutes); downloads the model (5.95
+at the image's tag, applies the same patches (`container/llama-patches/`) and
+builds llama-server with Metal (a few minutes); downloads the model (5.95
 GB, resumable) and checks its sha256; starts llama-server on
 `127.0.0.1:8080` and waits until it answers; builds the image `nerd:agent`
 (5-10 min); starts the agent's container; waits until Pi runs; prints how to
@@ -200,7 +201,7 @@ garbage, the end of `~/.nerd/llama-server.log`.
 | start again (after a reboot too) | `./UP`: the server on the Mac does not start by itself after a reboot; the agent's container does (Docker Desktop must be running) and waits for the server |
 | another variant or context | edit `.env`, `./UP`: it restarts a server running with other settings |
 | the server's log | `tools/llama-host.sh logs` (Ctrl-C ends the view, not the server) |
-| update | `git pull`, `./UP --build` (llama-server is rebuilt only if the pinned tag changed, the MLX venv only if `tools/mlx-requirements.txt` did) |
+| update | `git pull`, `./UP --build` (llama-server is rebuilt only if the pinned tag or `container/llama-patches/` changed, and a server from an older build is restarted; the MLX venv only if `tools/mlx-requirements.txt` did) |
 | something is off after an update | `./UP --rebuild`: the agent's image without docker's cache, llama-server from a fresh clone (or the MLX venv made again), the server restarted |
 | remove | `./DOWN --purge-models` (containers, volumes), `rm -rf ~/.nerd` (the server, model, venv), `docker image rm nerd:agent`, and the repository |
 

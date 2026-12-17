@@ -3,8 +3,8 @@
 #   OK       fine
 #   WARN     works, but read the hint (slow, tight, unchecked)
 #   MISSING  ./UP will fail until this is fixed; the hint says how
-# Exit 0 when nothing is MISSING, 1 otherwise. Reads .env for the variant,
-# context and ports (see env.example). Changes nothing on the machine.
+# Exit 0 when nothing is MISSING, 1 otherwise. Reads .env (env.example): variant,
+# context, NERD_SLOTS, NERD_MTP, NERD_MOE_CPU, NERD_CACHE_RAM, ports. Changes nothing.
 #
 #   tools/check-prerequisites.sh            the check
 #   tools/check-prerequisites.sh --offline  skip the network checks
@@ -290,13 +290,22 @@ fi
 
 # --- disk -----------------------------------------------------------------------------
 # Image 4-6 GB, the CUDA devel base and build cache about 8 GB more while
-# building, the model 6-7 GB.
+# building, the model 6-7 GB (qwen4: 32 GB in two parts, in the models volume under docker's root dir;
+# counted unless its last part is already there).
 droot=/var/lib/docker
 [ $docker_ok = 1 ] && droot=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
 probe=$droot; while [ ! -d "$probe" ] && [ "$probe" != / ]; do probe=$(dirname "$probe"); done
 free_gib=$(df -Pk "$probe" 2>/dev/null | awk 'NR==2 {print int($4/1024/1024)}')
 have_img=0; [ $docker_ok = 1 ] && docker image inspect "$NERD_IMAGE" >/dev/null 2>&1 && have_img=1
 want=22; [ $have_img = 1 ] && want=8
+if [ "$NERD_MODEL_VARIANT" = qwen4 ] && [ -z "${NERD_MODEL_GGUF:-}" ]; then
+  # want counts ~7 GB of model (Bonsai); qwen4 needs 25 more unless its last part is downloaded (looked
+  # up with the agent's image when it is here: no other image is pulled for this)
+  have_q4=0
+  [ $have_img = 1 ] && docker run --rm --entrypoint test -v "${NERD_MODELS_VOLUME:-nerd-models}":/m "$NERD_IMAGE" \
+    -s /m/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf >/dev/null 2>&1 && have_q4=1
+  [ $have_q4 = 1 ] || want=$((want + 25))
+fi
 if [ -z "$free_gib" ]; then row WARN disk "cannot read free space of $droot"
 elif [ "$free_gib" -lt $((want / 2 + 2)) ]; then row MISSING disk "$free_gib GiB free at $droot" "about $want GiB needed ($([ $have_img = 1 ] && echo 'model' || echo 'build, image and model')); docker system prune, or move docker's data-root"
 elif [ "$free_gib" -lt "$want" ]; then row WARN disk "$free_gib GiB free at $droot" "about $want GiB recommended; after the build: docker builder prune frees the build cache"

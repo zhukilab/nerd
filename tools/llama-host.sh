@@ -3,19 +3,23 @@
 # silicon, where docker cannot reach the GPU but llama.cpp runs on it through
 # Metal (docs/MACOS.md). The agent's container (./UP with NERD_LLAMA=host, the
 # default on macOS) talks to this server. Same fork and tag as the image
-# (read from the Dockerfile), same model files and checksums, same server
-# arguments (container/model.sh).
+# (read from the Dockerfile) with the same patches (container/llama-patches/),
+# same model files and checksums, same server arguments (container/model.sh).
 #
 #   tools/llama-host.sh check     the compiler and SDK can build C++ (seconds, nothing cloned)
-#   tools/llama-host.sh build     clone the fork at the pinned tag, build llama-server
+#   tools/llama-host.sh build     clone the fork at the pinned tag, apply our patches,
+#                                 build llama-server (again when the tag or patches changed)
 #   tools/llama-host.sh fetch     download the model (resumes), check its sha256
 #   tools/llama-host.sh start     build and fetch if needed, start the server, wait for it;
-#                                 one running with other settings is restarted
+#                                 one running with other settings or from an older
+#                                 build is restarted
 #   tools/llama-host.sh stop | status | logs      (./DOWN runs stop too)
 #
 # Settings from .env (env.example): NERD_MODEL_VARIANT (default q1 here: the MTP
 # head of q1mtp is not tested with Metal yet) or NERD_MODEL_GGUF, NERD_MTP,
-# NERD_MTP_DRAFT (container/model.sh), NERD_CTX, NERD_LLAMA_PORT, and here only:
+# NERD_MTP_DRAFT, NERD_MOE_CPU and NERD_MOE_CACHE (container/model.sh; here
+# NERD_MOE_CPU=auto keeps all experts with the GPU: a Mac's memory is unified),
+# NERD_CTX, NERD_LLAMA_PORT, and here only:
 #   NERD_HOST_DIR     where the source, build, model and log go (~/.nerd)
 #   NERD_LLAMA_HOST   address the server listens on (127.0.0.1)
 #   NERD_LLAMA_ARGS   extra llama-server arguments, word-split
@@ -253,5 +257,5 @@ case "${1:-}" in
   stop) stop ;;
   status) status ;;
   logs) tail -n 50 -f "$log" ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  *) sed -n '2,27p' "$0"; exit 2 ;;
 esac

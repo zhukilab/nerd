@@ -16,7 +16,7 @@
 #                 or 12.9 (sm_121), and the host driver must support the version
 # The CPU architecture is the build machine's (or docker build --platform):
 # every stage's base image and the Node tarball exist for amd64 and arm64.
-# The model variant (q1 | q2 | q1mtp) is chosen at run time: NERD_MODEL_VARIANT.
+# The model variant (q1 | q2 | q1mtp | qwen4) is chosen at run time: NERD_MODEL_VARIANT.
 # Tested: x86_64 + sm_86 + CUDA 12.4.1, and aarch64 + sm_121 + CUDA 13.0.1.
 #
 #   docker build -t nerd:agent .
@@ -27,7 +27,9 @@
 #
 # Stock llama.cpp must not be substituted: it rejects Bonsai 2's PTQ1_0/PQ2_0,
 # or loads them silently and produces garbage. The fork's tag is pinned
-# (tools/llama-host.sh builds the same tag on a Mac, reading it from here).
+# (tools/llama-host.sh builds the same tag on a Mac, reading it from here), and
+# our patches (container/llama-patches/) go on top of it. /opt/llama/REF records
+# the build as <commit>+<first 12 hex digits of the patches' sha256>.
 
 ARG CUDA_VERSION=12.4.1
 # The server's Ubuntu is the one NVIDIA publishes CUDA images for; the agent's

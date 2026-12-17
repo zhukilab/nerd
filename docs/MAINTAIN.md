@@ -8,13 +8,13 @@ then a rebuild and the checks below. Nothing updates itself.
 
 | what | pinned in | |
 |---|---|---|
-| llama.cpp fork | `Dockerfile`: `LLAMA_REPO`, `LLAMA_REF` | PrismML's fork; stock llama.cpp cannot run the model. `tools/llama-host.sh` (macOS) builds the same tag, read from the Dockerfile |
+| llama.cpp fork | `Dockerfile`: `LLAMA_REPO`, `LLAMA_REF`; our patches on top: `container/llama-patches/` | PrismML's fork; stock llama.cpp cannot run the model. `tools/llama-host.sh` (macOS) builds the same tag, read from the Dockerfile, plus the same patches |
 | CUDA | `Dockerfile`: `CUDA_VERSION` (default), `./UP` picks 13.0.1 for sm_100+ | |
 | Ubuntu base | `Dockerfile`: `UBUNTU_VERSION` (agent: 26.04), `CUDA_UBUNTU_VERSION` (server: what NVIDIA's CUDA images exist for) | the agent's fd must know `--no-require-git` (fd 8.6+): Pi's `find` passes it |
 | Node.js | `Dockerfile`: `NODE_VERSION` | official tarball, hash checked |
 | Pi, Pi packages, Playwright, undici | `agent/package.json` (exact) + `agent/package-lock.json` | Pi packages: `@sting8k/pi-vcc`, `@juicesharp/rpiv-web-tools` (`agent/src/packages.ts`) |
 | Chromium for `browse` | follows `playwright-core` | installed by Playwright's own installer |
-| the model | `container/model.sh`: `repo`, `rev`, file, `size`, `sha`, `mtp` per variant; llama-server's arguments | used by the image and by `tools/llama-host.sh` |
+| the model | `container/model.sh`: `repo`, `rev`, file, `size`, `sha`, `mtp`, `moe`, `partool` per variant, `nerd_model_part_pin` for the later parts of a split GGUF; llama-server's arguments | used by the image and by `tools/llama-host.sh` |
 | ruff, biome (linters) | `Dockerfile`: `RUFF_VERSION`, `BIOME_VERSION`, sha256 per architecture | |
 | `nerd-get` (go, rust, uv in the home) | `container/nerd-get.sh`: `GO_VERSION`, `RUSTUP_VERSION`, `UV_VERSION`, sha256 per architecture | rustup installs Rust's current stable, not a pinned one |
 | SearXNG (web search) | `Dockerfile`: `SEARXNG_REPO`, `SEARXNG_REF` (a commit); its Python requirements are pinned by SearXNG itself | settings: `container/searxng.yml`; runs on the agent image's python3 |
@@ -29,8 +29,9 @@ git pull
 or by hand: `docker build -t nerd:agent .` and `docker build -t nerd:server-sm86
 --target server --build-arg CUDA_ARCH=86 .`. Docker's layer cache makes a
 rebuild after an agent-only change take a minute, and `./UP` then keeps the
-server running (the model stays loaded); a new `LLAMA_REF` or `CUDA_VERSION`
-recompiles llama-server (4-8 minutes) and replaces the server's container.
+server running (the model stays loaded); a new `LLAMA_REF` or `CUDA_VERSION`,
+or a changed patch in `container/llama-patches/`, recompiles llama-server
+(4-8 minutes) and replaces the server's container.
 `docker builder prune` reclaims the cache, `docker image prune` old images.
 
 ## Checks
@@ -76,7 +77,8 @@ upload of Bonsai 2, or another model in the same format:
    template for tool calls (Qwen3 XML format for Bonsai 2).
 4. Check GPU memory at the default context (`nvidia-smi` while the server
    runs) and update the table in INSTALL.md and the estimate in
-   `tools/check-prerequisites.sh` (`base`, 23 KiB per token).
+   `tools/check-prerequisites.sh` (`llama_need_mib`: `base`, 23 KiB per token,
+   the cost of each slot beyond the first, qwen4's MoE placement).
 
 A file already in the models volume is reused only if its size and the hash
 recorded at download match; a changed pin downloads the new file next to it.
@@ -88,8 +90,11 @@ in `.env` and `./UP` (downloaded into the models volume once, checked against
 the sha256 Hugging Face publishes for it — its resolve URL's `X-Linked-Etag` —
 and that hash kept next to the file; `NERD_MODEL_SHA256` pins one), or a file
 already in the volume by its name (`NERD_MODEL_FILE`, the older name, still
-works). `container/model.sh`, `nerd_model_select`, is shared by the image and
-`tools/llama-host.sh`.
+works). A split GGUF is named by its first part (`...-00001-of-0000N.gguf`):
+the other parts are downloaded too, each checked against its own published
+sha256 (`NERD_MODEL_SHA256` pins part 1 only); a split file already in the
+volume needs all its parts there. `container/model.sh`, `nerd_model_select`,
+is shared by the image and `tools/llama-host.sh`.
 
 ## The MLX server (macOS, `NERD_LLAMA=mlx`)
 
@@ -171,6 +176,10 @@ build has no network beyond the clone: `LLAMA_USE_PREBUILT_UI=OFF` keeps the
 server's web UI out, which newer tags would otherwise download by build number
 and fail on a `--depth 1` clone; the agent needs the API only):
 
+- our patches (`container/llama-patches/`, applied after the clone, in name
+  order) still apply: the image build fails on one that does not, and
+  `tools/llama-host.sh` stops with "patch does not apply". Drop a patch the
+  new tag already has upstream;
 - the server starts and `/health` answers (`./STATUS`);
 - answers are sane: a broken quantization kernel does not fail, it produces
   garbage. Ask something with a checkable answer (17·23 = 391; a short
@@ -207,7 +216,7 @@ GPUs need 12.8 or later.
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | `./DOWN --purge` deleted the host keys | `ssh-keygen -R "[<host>]:<port>"` |
 | download stops or repeats | network; the download resumes on restart | `docker logs <name>-llm`; behind a proxy: `HTTPS_PROXY` for the `llm` service in `compose.override.yaml` (docs/OPERATE.md) |
 | `sha256 mismatch` | corrupted download or the file changed upstream | the partial file is removed; restart. If it repeats, the upstream file changed: update the pin (above) |
-| `llama-server exited during startup`, `cudaMalloc failed: out of memory` | not enough GPU memory | `NERD_MTP=off` (q1mtp without its head: ~750 MiB less), smaller `NERD_CTX`, `q1`, close other GPU users |
+| `llama-server exited during startup`, `cudaMalloc failed: out of memory` | not enough GPU memory | `NERD_MTP=off` (q1mtp without its head: ~750 MiB less), smaller `NERD_CTX`, `q1`, close other GPU users; qwen4: `NERD_MOE_CPU=99` (all experts in host RAM) |
 | `CUDA driver version is insufficient` / `no kernel image is available` | the image's CUDA is newer than the driver, or built for another GPU | update the driver, or set `NERD_CUDA_VERSION`/`NERD_CUDA_ARCH` and `./UP --build` |
 | everything works but 3-8× slower than expected | **silent GPU memory overflow** (below), or a quiet laptop power mode | below |
 | the model answers nonsense | stock llama.cpp, or a fork version with a broken kernel | rebuild from the pinned `LLAMA_REF` |
@@ -225,8 +234,9 @@ show `dxgkio_make_resident: Ioctl failed: -12`. Only when shared memory is
 exhausted too does it fail (`cudaMalloc failed`). Fix: with q1mtp (the
 default), `NERD_MTP=off` first (the head unused: ~750 MiB less, the same
 answers); a smaller context (`NERD_CTX=32768`); close other programs that use
-the GPU (browsers, a second nerd). If the overflow comes with the prompt cache (`NERD_CACHE_RAM`, 4096 MiB by
+the GPU (browsers, a second nerd); with qwen4, `NERD_MOE_CPU=99` keeps all
+its expert weights in host RAM (5824 MiB of VRAM at 64K). If the overflow comes with the prompt cache (`NERD_CACHE_RAM`, 4096 MiB by
 default; today's build keeps its snapshots in host RAM, an older one put them on
 the card), `NERD_CACHE_RAM=0` turns it off.
-`tools/check-prerequisites.sh` estimates the need for the configured variant
-and context.
+`tools/check-prerequisites.sh` estimates the need for the configured variant,
+context, slots, MTP head and (qwen4) expert placement (`llama_need_mib`).

@@ -37,26 +37,31 @@ reports a mismatch.
 
 ## What the machine needs
 
-| | q1mtp (default) | q1 (default on a Mac's own server) | q2 |
-|---|---|---|---|
-| model download (first start) | 6.30 GB | 5.95 GB | 7.21 GB |
-| GPU memory, context 64K (default), KV cache q4_0 | about 7.9 GiB: fits 8 GB, tightly | about 7.2 GiB | weights alone 6.7 GiB: 12 GB card and up (untested) |
-| GPU memory, context 32K | about 7.2 GiB | about 6.5 GiB | |
-| context 128K | does not fit 8 GB | does not fit 8 GB | |
-| tested | yes (generation 1.4-2.2x q1's) | yes | no |
+| | q1mtp (default) | q1 (default on a Mac's own server) | q2 | qwen4 (Qwen4-35B-A3B, MoE) |
+|---|---|---|---|---|
+| model download (first start) | 6.30 GB | 5.95 GB | 7.21 GB | 32 GB in two parts (20.5 + 11.5 GB) |
+| GPU memory, context 64K (default), KV cache q4_0 | about 7.9 GiB: fits 8 GB, tightly | about 7.2 GiB | weights alone 6.7 GiB: 12 GB card and up (untested) | card under 24 GB: experts in host RAM, 5824 MiB on an 8 GB card; 24 GB and up or unified memory: all on the GPU, ~20 GB (GB10) |
+| GPU memory, context 32K | about 7.2 GiB | about 6.5 GiB | | |
+| context 128K | does not fit 8 GB | does not fit 8 GB | | |
+| tested | yes (generation 1.4-2.2x q1's) | yes | no | yes (22-25 tokens/s on an 8 GB card at short prompts) |
 
 - **GPU memory** grows by about 23 KiB per token of context (KV cache q4_0).
   q1mtp is q1 with a multi-token-prediction head that drafts tokens for the
   model to check, ~750 MiB more. On an 8 GB card it measured 8005 of 8192 MiB at
   64K with the desktop on; if the server is slow or does not start, set
   `NERD_MTP=off` (it then runs exactly as q1) or `NERD_CTX=32768`.
-  On GB10 the GPU uses the system's unified memory; there is no separate total.
+  On GB10 the GPU uses the system's unified memory; there is no separate total,
+  so the check compares the need with `MemAvailable`: MISSING below it, WARN
+  below the need plus the prompt cache (`NERD_CACHE_RAM`) plus 2 GiB.
 - **Disk:** the two images together are 4-6 GB (aarch64: the server 2.6 GB,
   the agent 1.45 GB; x86_64 somewhat more); the build pulls the CUDA devel
   base image (about 2.7 GB compressed) and keeps a build cache; plus the model.
-  Plan for about 22 GB free under docker's data directory for the first build;
+  Plan for about 22 GB free under docker's data directory for the first build
+  (qwen4: about 25 GB more, which `check-prerequisites.sh` counts until it is downloaded);
   `docker builder prune` frees the cache after.
 - **RAM:** 16 GB recommended, 8 GB minimum (the build, Node, Chromium).
+  qwen4 keeps most of its weights in host RAM: 24 GiB or more, 32 GB and up
+  better (WSL2: raise `memory=` in `.wslconfig`).
 - **Network:** the build needs Docker Hub, Ubuntu's package mirrors, GitHub
   (the llama.cpp fork, SearXNG, the linters), nodejs.org, the npm registry,
   PyPI (SearXNG's packages) and Playwright's download server (the headless
@@ -125,7 +130,8 @@ and running the file again goes on from where it stopped.
    Reboot when it is done. Already have WSL? Run `wsl --update` instead (the
    script needs a recent one).
 3. **Disk space.** About 30 GB free on the drive that will hold nerd (the
-   model is 6 GB, the images and Linux the rest).
+   model is 6 GB, the images and Linux the rest; qwen4's model is 32 GB, so
+   about 26 GB more).
 
 **Install nerd (one run, 15-40 minutes, mostly downloads and builds):**
 

@@ -10,7 +10,7 @@
 #   ./DOWN --agent          only the agent (the model stays loaded; ./UP brings it back)
 #   ./DOWN --purge          also delete the volumes: workspace, logs and
 #                           conversations, ssh host keys, home, caches (NOT the model)
-#   ./DOWN --purge-models   --purge, and the model volume too (6-7 GB to download again)
+#   ./DOWN --purge-models   --purge, and the model volume too (6-7 GB to download again; qwen4: 32 GB)
 set -euo pipefail
 # shellcheck source=tools/lib.sh
 . "$(dirname "$0")/tools/lib.sh"

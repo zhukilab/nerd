@@ -194,7 +194,7 @@ export const SETTINGS: Setting[] = [
 		kind: { type: "choice", choices: ["auto", "on", "off"] },
 		default: "auto",
 		summary:
-			"Speculative decoding with the model's MTP head: auto uses it when the variant has one (q1mtp), on asks for it with any model (a NERD_MODEL_GGUF that carries a head), off never.",
+			"Speculative decoding with the model's MTP head: auto uses it with q1mtp (qwen4 carries a head too, but auto leaves it off), on asks for it: accepted with q1mtp, qwen4 or a NERD_MODEL_GGUF that carries a head, off never.",
 		apply: "up",
 		level: "advanced",
 	},
@@ -216,7 +216,7 @@ export const SETTINGS: Setting[] = [
 		kind: { type: "text" },
 		default: "auto",
 		summary:
-			"For a MoE variant (qwen4): how many layers keep their expert weights in host RAM (llama-server --n-cpu-moe); 0 puts everything on the GPU. auto: all of them on a card under 24 GB, none from 24 GB up (measured at 64K: 5.8 GB of VRAM with all in RAM, ~20 GB with none).",
+			"For a MoE variant (qwen4): how many layers keep their expert weights in host RAM (llama-server --n-cpu-moe); 0 puts everything on the GPU. auto: all of them on a card under 24 GB or of unknown size, none from 24 GB up, on unified memory (GB10) and for the Mac's own llama-server (NERD_LLAMA=host) (measured at 64K: 5.8 GB of VRAM with all in RAM, ~20 GB with none).",
 		apply: "up",
 		level: "advanced",
 	},

@@ -14,7 +14,8 @@ tools/                  check-prerequisites.sh, install-prerequisites.sh, lib.sh
 Dockerfile              two targets: server (llama.cpp fork build, CUDA) and agent (Node, Pi, Chromium,
                         sshd, SearXNG, linters)
 container/              entrypoint.sh (both images' modes), model.sh (model pins, server arguments),
-                        sshd/tmux config, pkill guard, browse wrapper, nerd-get, nerd-rs-eval,
+                        llama-patches/ (our patches on the fork's tag), sshd/tmux config,
+                        pkill guard, browse wrapper, nerd-get, nerd-rs-eval,
                         SearXNG settings, in-image tests
 agent/                  the agent: TypeScript run directly by Node (no build step)
   src/                  see docs/ARCHITECTURE.md for each file
@@ -33,7 +34,7 @@ node --test acceptance/test/*.test.mjs
 shellcheck -x UP DOWN STATUS tools/*.sh                # clean; container/ and acceptance/ still carry
                                                        # a few notes (trap handlers read as unreachable)
 GUARD=container/pkill-guard.sh bash container/test-pkill-guard.sh
-bash container/test-model.sh                           # model variants, alias, MTP arguments
+bash container/test-model.sh                           # model variants, alias, MTP and MoE arguments, split parts
 acceptance/selftest.sh /tmp/selftest                   # docker
 tools/check-prerequisites.sh                           # reports MISSING without a GPU; that is fine
 ./UP --dry-run                                         # the docker commands UP would run
@@ -54,7 +55,8 @@ start.
    "the GPU machine", `<host>`, `example`. Examples use documentation values
    (`gpu-box.example`, ports 2222/8000). Settings that differ per machine go
    in `.env`, which is git-ignored.
-2. **Pin every version.** Fork tag, Node version, npm packages (exact, with the
+2. **Pin every version.** Fork tag (and our patches on it,
+   `container/llama-patches/`), Node version, npm packages (exact, with the
    lock file), model file size and sha256, CUDA base image version. No
    `latest`, no `^` in runtime dependencies. An update changes a pin
    deliberately and is checked (docs/MAINTAIN.md).

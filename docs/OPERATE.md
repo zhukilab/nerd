@@ -30,8 +30,8 @@ instance replaces only a container whose image or settings changed: after
 `./UP --build` the agent's container is new, the volumes stay, the
 conversation continues, processes the agent started (a web server) do not.
 The model is not reloaded unless the server's variant, context, MTP settings
-(`NERD_MTP`, `NERD_MTP_DRAFT`) or image changed. An `.env` made from an older
-`env.example` pins `NERD_MODEL_VARIANT=q1`, which stays q1; empty the line (or
+(`NERD_MTP`, `NERD_MTP_DRAFT`), MoE settings (`NERD_MOE_CPU`, `NERD_MOE_CACHE`)
+or image changed. An `.env` made from an older `env.example` pins `NERD_MODEL_VARIANT=q1`, which stays q1; empty the line (or
 set `q1mtp`) to get the current default, q1 with its MTP head.
 
 ## What lives outside the containers
@@ -53,7 +53,7 @@ not, `nerd-get` puts them in the home. The image puts nothing into
 `/home/nerd` that it needs later: docker fills a new volume from the image
 only once.
 
-The first start downloads the model (6-7 GB, resumable, checked against a
+The first start downloads the model (6-7 GB; qwen4: 32 GB; resumable, checked against a
 pinned sha256); later starts take seconds. `./UP` shows the progress of both.
 
 ## Changing settings: `./SETTINGS` and `/nerd`
@@ -95,9 +95,10 @@ the line that is there keeps the file readable.
 | `NERD_GPU` | `auto` | `cdi`, `gpus` or `auto` |
 | `NERD_LLAMA` | `auto` | `container` (Linux), `host` (macOS: llama-server on the machine, MACOS.md), `mlx` (macOS: mlx-vlm's server, the model in MLX format, MACOS.md) or `remote` (a server on another machine, below) |
 | `NERD_MODEL` | what the server serves | the model the agent asks for; required with Ollama, which serves many (`ollama list`) |
-| `NERD_MODEL_VARIANT` | `q1mtp` (`q1` with `NERD_LLAMA=host`) | `q1mtp` (q1 with a multi-token-prediction head: generation 1.4-2.2x faster, ~750 MiB more VRAM; 64K fits 8 GB, tightly; `NERD_MTP=off` if it does not), `q1` or `q2` |
-| `NERD_MTP` | `auto` | speculative decoding with the model's MTP head: `auto` (when the variant has one), `on` (any model; a `NERD_MODEL_GGUF` with a head), `off`; `NERD_MTP_DRAFT` tokens per step (1) |
-| `NERD_MODEL_GGUF` | none | another GGUF: `hf:<owner>/<repo>/<file>.gguf[@rev]` (downloaded, sha256 checked; `NERD_MODEL_SHA256` pins it) or a file already in the models volume; named `NERD_MODEL_ALIAS` |
+| `NERD_MODEL_VARIANT` | `q1mtp` (`q1` with `NERD_LLAMA=host`) | `q1mtp` (q1 with a multi-token-prediction head: generation 1.4-2.2x faster, ~750 MiB more VRAM; 64K fits 8 GB, tightly; `NERD_MTP=off` if it does not), `q1`, `q2` or `qwen4` (Qwen4-35B-A3B, a mixture of experts: 32 GB download, ~32 GB of RAM) |
+| `NERD_MTP` | `auto` | speculative decoding with the model's MTP head: `auto` (with q1mtp), `on` (q1mtp, qwen4, or a `NERD_MODEL_GGUF` with a head), `off`; `NERD_MTP_DRAFT` tokens per step (1) |
+| `NERD_MOE_CPU`, `NERD_MOE_CACHE` | `auto`, `2800` | qwen4: layers whose expert weights stay in host RAM (`auto`: all on a card under 24 GB, none from 24 GB up or on unified memory; `0`: all on the GPU), and their GPU cache in MiB |
+| `NERD_MODEL_GGUF` | none | another GGUF: `hf:<owner>/<repo>/<file>.gguf[@rev]` (downloaded, sha256 checked; `NERD_MODEL_SHA256` pins it) or a file already in the models volume; named `NERD_MODEL_ALIAS`. A split GGUF: name part `00001-of-N`; the other parts are downloaded and each checked (`NERD_MODEL_SHA256` pins part 1 only), and a local split file needs all its parts in the volume |
 | `NERD_MLX_MODEL` | Bonsai 2, MLX 2-bit, pinned | `NERD_LLAMA=mlx`: `<owner>/<repo>[@rev]` or a directory; `NERD_MLX_APC=0` turns off the server's prefix cache |
 | `NERD_LLAMA_URL` | `http://<name>-llm:<port>/v1` | the server as the agent's container reaches it (`127.0.0.1` with `NERD_NETWORK`, `host.docker.internal` with `host` or `mlx`) |
 | `NERD_LLAMA_HOST`, `NERD_HOST_DIR`, `NERD_MLX_PYTHON` | `127.0.0.1`, `~/.nerd`, found | macOS only: the server's address, its directory, the Python for MLX (MACOS.md) |

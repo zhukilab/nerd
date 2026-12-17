@@ -107,7 +107,8 @@ inside its container. It runs as uid 1000, so a bind-mounted workspace (or
 `/logs`) must be writable by that uid, or pass `--user "$(id -u):$(id -g)"`.
 Named volumes need nothing. The agent's event log goes to `/logs` (mount it to
 keep it). The exit code is the agent's: 0 when it finished with a final
-answer, 1 otherwise, 2 for bad arguments; `docker stop` (SIGTERM) or Ctrl-C
+answer, 1 otherwise, 2 for bad arguments, 75 when a long run paused
+(docs/OPERATE.md); `docker stop` (SIGTERM) or Ctrl-C
 aborts the turn and ends the run cleanly with 143 or 130.
 
 Server modes: `serve` (the default) downloads the model if needed and runs
@@ -252,7 +253,9 @@ final plan is checked before it is committed
 in step 2»), tool-call text in place of a plan, and a DONE WHEN item with no
 runnable command, one that cannot fail (`|| true`, a script that only prints,
 `git diff` without `--exit-code`, a checker or a build piped into `grep`/`tail`,
-which loses its exit code) or one that does not parse go back to the
+which loses its exit code; a program piped into a grep for a word printed
+whatever the outcome, «passed», «total», «done»; such a grep in a file or
+after `echo`/`cat` is only a warning) or one that does not parse go back to the
 model once with the lines quoted; what is still wrong is written into the plan
 and the work goes on (`NERD_PLAN_LINT=0` = off). A check that is unusable itself
 never starts a round: it is reported as not demonstrated.
@@ -372,7 +375,10 @@ VRAM at 64K, but ~32 GB of host RAM for the model (under WSL raise `.wslconfig`
 392 t/s (q1mtp 251). On GB10 with everything on the GPU: 54-61 t/s. Standard
 benchmarks against q1mtp: BFCL tool calling 80.5 vs 87.9 % (it calls tools one
 at a time), IFEval equal (78-79 %). The image patches the fork for it
-(`container/llama-patches/`: its pre-tokenizer, and parallel tool calls).
+(`container/llama-patches/`: its pre-tokenizer, and parallel tool calls). An
+existing install runs `./UP --build` once after updating: `./UP` alone builds
+only missing images, and an older server image lacks the patches and does not
+know `qwen4`.
 
 Another model: `NERD_MODEL_GGUF=hf:<owner>/<repo>/<file>.gguf` in `.env`
 (downloaded once, its sha256 checked against what Hugging Face publishes), or
